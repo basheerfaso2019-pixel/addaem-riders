@@ -2394,7 +2394,7 @@ function chCopy(from){var to=AC.q.chm,src=AC.ch.rows.filter(function(r){return r
 /* ---------- Excel import ---------- */
 function acS(v){if(v==null)return null;var s=String(v).replace(/\s+/g," ").trim();if(/^\d+\.0+$/.test(s))s=s.replace(/\.0+$/,"");return s||null}
 function acPh(v){var s=acS(v);if(s&&/^\d{9}$/.test(s))s="0"+s;return s}
-function acDt(v){if(typeof v==="number"&&v>20000&&v<80000)return new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5).toISOString().slice(0,10);var s=acS(v);if(s&&/^14\d\d[-/]\d{1,2}[-/]\d{1,2}/.test(s)){var h=s.split(/[-/]/);return acHijri(+h[0],+h[1],parseInt(h[2]))}return s&&/^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):null}
+function acDt(v){if(typeof v==="number"&&v>20000&&v<80000)return new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5).toISOString().slice(0,10);var s=acS(v);if(s&&/^14\d\d[-/]\d{1,2}[-/]\d{1,2}/.test(s)){var h=s.split(/[-/]/);return acHijri(+h[0],+h[1],parseInt(h[2]))}if(!(s&&/^\d{4}-\d{2}-\d{2}/.test(s)))return null;s=s.slice(0,10);var t=new Date(s+"T00:00:00Z");return !isNaN(t)&&t.toISOString().slice(0,10)===s?s:null}
 /* Hijri (Umm al-Qura) date text such as 1448-02-26 → Gregorian ISO */
 function acHijri(y,m,d){try{var f=new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn",{year:"numeric",month:"numeric",day:"numeric",timeZone:"UTC"}),est=Date.UTC(622,6,16)+((y-1)*354.367+(m-1)*29.53+d-1)*864e5;
   for(var k=-45;k<=45;k++){var t=new Date(est+k*864e5),o={};f.formatToParts(t).forEach(function(x){o[x.type]=x.value});if(parseInt(o.year)===y&&+o.month===m&&+o.day===d)return t.toISOString().slice(0,10)}}catch(x){}return null}
