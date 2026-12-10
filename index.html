@@ -825,7 +825,7 @@ function qReasons(q){if(!q)return "";var pc=function(v){return v==null||isNaN(v)
 function rdQuality(id){var qq=(data.couriers[id]&&data.couriers[id].q)||{},ms=Object.keys(qq).sort().reverse();if(!ms.length)return '<section class="panel"><h2>تصنيف المندوب</h2><p class="hint" style="margin:0">لم تُرفع بيانات جودة التوصيل لهذا المندوب.</p></section>';
   var m=ui0.rqm&&qq[ui0.rqm]?ui0.rqm:ms[0];
   return '<section class="panel"><div class="stmthead"><h2>تصنيف المندوب · '+monLabel(m)+'</h2>'+(ms.length>1?'<div class="stmttools"><select id="rqMon" aria-label="الشهر">'+ms.map(function(x){return '<option value="'+x+'"'+(x===m?" selected":"")+'>'+monTxt(x)+'</option>'}).join("")+'</select></div>':'')+'</div>'+qReasons(qq[m])+'</section>'}
-var BK_T=["settings","riders","rider_private","daily","quality","wallet","fuel_label","fuel_map","sheet_extra","tga_codes","private_settings","fleet_vehicles","fleet_maint","fleet_accidents","fleet_claims","jahez_accounts","chefs_accounts"],bk={};
+var BK_T=["settings","riders","rider_private","daily","quality","wallet","fuel_label","fuel_map","sheet_extra","tga_codes","private_settings","fleet_vehicles","fleet_maint","fleet_accidents","fleet_claims","fleet_inventory","jahez_accounts","chefs_accounts"],bk={};
 function bkAll(t){var out=[];function pg(i){return sb.from(t).select("*").range(i,i+999).then(function(r){if(r.error)throw r.error;out=out.concat(r.data);return r.data.length<1000?out:pg(i+1000)})}return pg(0)}
 function b64(blob){return new Promise(function(ok,no){var f=new FileReader();f.onload=function(){ok(String(f.result).split(",")[1])};f.onerror=no;f.readAsDataURL(blob)})}
 function bkPhotos(){var st=sb.storage.from("rider-photos");return st.list("",{limit:2000}).then(function(r){var fs=(r.data||[]).filter(function(f){return /\.jpg$/.test(f.name)}),o={};
@@ -841,8 +841,9 @@ function bkChunks(a,n){var o=[];for(var i=0;i<a.length;i+=n)o.push(a.slice(i,i+n
 function bkRestore(file){var fr=new FileReader();fr.onload=function(){var d;try{d=JSON.parse(fr.result)}catch(e){bkSet("الملف ليس نسخة احتياطية صحيحة.",false);return}
   if(!d||d.app!=="addaem-riders"||!d.tables){bkSet("الملف ليس نسخة احتياطية من هذا النظام.",false);return}
   if(!confirm("استرجاع النسخة المؤرخة "+String(d.created).slice(0,10)+"؟ ستُستبدل السجلات الموجودة بنفس المفاتيح، وتبقى السجلات الأخرى كما هي."))return;
-  bk.busy=true;var keys={settings:"key",riders:"id",rider_private:"rider_id",daily:"day,rider_id",quality:"month,rider_id",wallet:"rider_id",fuel_label:"month,label",fuel_map:"label",sheet_extra:"month,rider_id",tga_codes:"id",private_settings:"key",jahez_accounts:"id",chefs_accounts:"id"};
+  bk.busy=true;var keys={settings:"key",riders:"id",rider_private:"rider_id",daily:"day,rider_id",quality:"month,rider_id",wallet:"rider_id",fuel_label:"month,label",fuel_map:"label",sheet_extra:"month,rider_id",tga_codes:"id",private_settings:"key",jahez_accounts:"id",chefs_accounts:"id",fleet_vehicles:"id",fleet_maint:"id",fleet_accidents:"id",fleet_claims:"id",fleet_inventory:"id"};
   BK_T.filter(function(t){return keys[t]}).reduce(function(p,t){var rows=d.tables[t]||[];return p.then(function(){bkSet("جارٍ استرجاع "+t+"…",true);return bkChunks(rows,500).reduce(function(q,c){return q.then(function(){return sb.from(t).upsert(c,{onConflict:keys[t]}).then(function(r){if(r.error)throw r.error})})},Promise.resolve())})},Promise.resolve())
+  .then(function(){return sb.rpc("fleet_seq_fix").then(function(){},function(){})})
   .then(function(){var iq=(d.tables.rider_private||[]).filter(function(r){return r.iqama}).map(function(r){return{id:r.rider_id,iqama:r.iqama}});bkSet("جارٍ تفعيل دخول المناديب…",true);
     return bkChunks(iq,100).reduce(function(q,c){return q.then(function(){return sb.rpc("set_riders",{p_rows:c}).then(function(r){if(r.error)throw r.error})})},Promise.resolve())})
   .then(function(){var ph=d.photos||{},st=sb.storage.from("rider-photos");bkSet("جارٍ استرجاع الصور…",true);
@@ -2125,149 +2126,117 @@ sb.from("settings").select("value").eq("key","company").maybeSingle().then(funct
   ss("hs_portal",null);
 }).catch(function(e){ui.msg="تعذّر الاتصال بقاعدة البيانات.";ui.msgOk=false}).then(function(){booting=false;render()});
 
-/* ===== قسم الأسطول (fadhel 2026-12-10): vehicles, maintenance, accidents + liability %, insurance claims. Admin only. ===== */
-var FL={loaded:false,busy:false,v:[],m:[],a:[],c:[],edit:{},msg:{},q:{}};
-var FL_T={v:"fleet_vehicles",m:"fleet_maint",a:"fleet_accidents",c:"fleet_claims"};
-var FL_VIEWS=[["fl_home","لوحة الأسطول","Fleet Dashboard"],["fl_veh","المركبات","Vehicles"],["fl_mnt","الصيانة","Maintenance"],["fl_acc","الحوادث ونسبة التحمل","Accidents & Liability"],["fl_clm","مطالبات التأمين","Insurance Claims"]];
+/* ===== قسم الأسطول (fadhel 2026-12-10): fields follow his file «اسطول المركبات.xlsx». Admin only. Uses the AC register engine below. ===== */
+var FL={msg:{}};
+var FL_VIEWS=[["fl_home","لوحة الأسطول","Fleet Dashboard"],["fl_veh","المركبات","Vehicles"],["fl_auth","التفاويض","Authorizations"],["fl_mnt","صيانة السيارات","Car Maintenance"],["fl_oil","تتبع الزيت","Oil Tracking"],["fl_acc","الحوادث ونسبة التحمل","Accidents & Liability"],["fl_clm","مطالبات الحوادث","Accident Claims"],["fl_inv","الجرد الدوري","Periodic Inventory"]];
 FL_VIEWS.forEach(function(x){TITLES[x[0]]=x[1]});
-var FL_VST={active:"في الخدمة",maint:"في الصيانة",out:"خارج الخدمة",sold:"مباعة / مستبعدة"};
-var FL_ACST={open:"مفتوح",repair:"قيد الإصلاح",closed:"مغلق"};
-var FL_CLST={open:"مفتوحة",review:"قيد الدراسة",approved:"معتمدة",paid:"مستلمة",rejected:"مرفوضة"};
-var FL_MK=["صيانة دورية","تغيير زيت","إطارات","فرامل","بطارية","كهرباء","ميكانيكا","سمكرة ودهان","تكييف","أخرى"];
-
-function flLoad(){if(FL.busy)return;FL.busy=true;
-  Promise.all(["v","m","a","c"].map(function(k){return sb.from(FL_T[k]).select("*").order("id",{ascending:false}).then(function(r){if(r.error)throw r.error;FL[k]=r.data||[]})}))
-  .then(function(){FL.loaded=true;FL.busy=false;FL.err="";render()}).catch(function(e){FL.busy=false;FL.loaded=true;FL.err=(e&&e.message)||String(e);render()})}
-function flV(id){for(var i=0;i<FL.v.length;i++)if(String(FL.v[i].id)===String(id))return FL.v[i];return null}
-function flA(id){for(var i=0;i<FL.a.length;i++)if(String(FL.a[i].id)===String(id))return FL.a[i];return null}
-function flVName(id){var v=flV(id);return v?(v.plate+(v.make||v.model?" · "+[v.make,v.model].filter(Boolean).join(" "):"")):"—"}
-function flRider(id){return id?esc(cname(id))+' <span class="num" style="color:var(--muted)">'+esc(id)+'</span>':'—'}
-function flN(x){return x==null||x===""?"—":fmt(x)}
-function flD(d){return d?'<span class="num">'+esc(d)+'</span>':'—'}
 function flDays(d){if(!d)return null;return Math.round((new Date(d+"T00:00:00")-new Date(stToday()+"T00:00:00"))/864e5)}
 function flExp(d){var n=flDays(d);if(n==null)return '<span class="flchip fl-mid">غير مسجل</span>';
   if(n<0)return '<span class="flchip fl-bad">منتهي '+esc(d)+'</span>';if(n<=30)return '<span class="flchip fl-warn">'+esc(d)+' · باقي '+n+' يوم</span>';return '<span class="flchip fl-ok">'+esc(d)+'</span>'}
-function flOpts(o,sel){return Object.keys(o).map(function(k){return '<option value="'+k+'"'+(String(sel)===k?" selected":"")+'>'+esc(o[k])+'</option>'}).join("")}
-function flRiderSel(id,sel){var ids=Object.keys(data.couriers).filter(function(x){return data.couriers[x].n}).sort(function(a,b){return cname(a).localeCompare(cname(b),"ar")});
-  return '<select id="'+id+'"><option value="">بدون مندوب</option>'+ids.map(function(x){return '<option value="'+esc(x)+'"'+(String(sel||"")===x?" selected":"")+'>'+esc(cname(x))+' — '+esc(x)+'</option>'}).join("")+'</select>'}
-function flVehSel(id,sel,blank){return '<select id="'+id+'">'+(blank?'<option value="">'+blank+'</option>':'<option value="">اختر المركبة…</option>')+FL.v.map(function(v){return '<option value="'+v.id+'"'+(String(sel||"")===String(v.id)?" selected":"")+'>'+esc(flVName(v.id))+'</option>'}).join("")+'</select>'}
 function flIn(id,lab,val,type,ex){return '<label'+(ex&&ex.wide?' class="wide"':'')+'>'+lab+'<input id="'+id+'" type="'+(type||"text")+'"'+(type==="number"?' step="any" inputmode="decimal"':'')+' autocomplete="off" value="'+esc(val==null?"":val)+'"'+(ex&&ex.ph?' placeholder="'+esc(ex.ph)+'"':'')+'></label>'}
 function flMsg(k){var m=FL.msg[k];return '<p class="hint" id="flMsg_'+k+'" style="margin:8px 0 0;color:'+(m&&m.bad?"var(--bad)":"var(--good)")+'">'+esc(m?m.t:"")+'</p>'}
 function flSetMsg(k,t,bad){FL.msg[k]={t:t,bad:!!bad};var e=document.getElementById("flMsg_"+k);if(e){e.textContent=t;e.style.color=bad?"var(--bad)":"var(--good)"}}
 function flVal(id){var e=document.getElementById(id);return e?String(e.value).trim():""}
 function flNum(id){var s=digits(flVal(id)).replace(/[,\s]/g,"");if(s==="")return null;var n=parseFloat(s);return isNaN(n)?null:n}
 function flStr(id){var s=flVal(id);return s===""?null:s}
-function flBtns(k,id){return '<button class="btn sm" data-fledit="'+k+':'+id+'">تعديل</button> <button class="btn sm" data-fldel="'+k+':'+id+'" style="color:var(--bad)">حذف</button>'}
-function flFormHead(k,title){var e=FL.edit[k];return '<div class="stmthead"><h2>'+(e?"تعديل "+title:"إضافة "+title)+'</h2>'+(e?'<div class="stmttools"><button class="btn sm" data-flcancel="'+k+'">إلغاء التعديل</button></div>':'')+'</div>'}
-function flSaveBtn(k){return '<button class="btn pri" data-flsave="'+k+'">'+(FL.edit[k]?"حفظ التعديل":"حفظ")+'</button>'}
+function flPlate(p){return String(p||"").replace(/[أإآ]/g,"ا").replace(/ى/g,"ي").replace(/\s+/g," ").trim()}
+function flLiabChip(t){if(!t)return '—';var c=/على\s*الطرف|الطرف الاخر هرب|صادم/.test(t)&&!/على\s*المندوب/.test(t)?"fl-ok":/0%\s*على\s*المندوب/.test(t)&&!/[1-9]0+%\s*على\s*المندوب/.test(t)?"fl-ok":/50%/.test(t)?"fl-warn":"fl-bad";return '<span class="flchip '+c+'">'+esc(t)+'</span>'}
+function flLiabParse(t){t=String(t||"");var m=t.match(/(\d+)\s*%\s*على\s*(ال)?(مندوب|طرف)/);if(m)return {p:m[3]==="مندوب"?+m[1]:100-+m[1],w:m[3]==="مندوب"?(+m[1]?"rider":"other"):"other"};
+  if(/50%\s*بين|50%\s*على المندوب و/.test(t))return {p:50,w:"shared"};if(/على\s*الهندس/.test(t))return {p:0,w:"other"};return {p:null,w:null}}
 
-/* ---------- dashboard ---------- */
-function flHome(){var t=stToday(),m=t.slice(0,7);
-  var act=FL.v.filter(function(v){return v.status==="active"}).length,inm=FL.v.filter(function(v){return v.status==="maint"}).length;
-  var oa=FL.a.filter(function(a){return a.status!=="closed"}).length,oc=FL.c.filter(function(c){return c.status!=="paid"&&c.status!=="rejected"});
-  var due=oc.reduce(function(s,c){return s+Math.max(0,(+(c.approved!=null?c.approved:c.amount)||0)-(+c.received||0))},0);
-  var mc=FL.m.filter(function(x){return String(x.day||"").slice(0,7)===m}).reduce(function(s,x){return s+(+x.cost||0)},0);
-  var tiles='<div class="sttiles fl"><div><b class="num">'+FL.v.length+'</b>إجمالي المركبات</div><div><b class="num">'+act+'</b>في الخدمة</div><div><b class="num">'+inm+'</b>في الصيانة</div><div><b class="num">'+oa+'</b>حوادث مفتوحة</div><div><b class="num">'+oc.length+'</b>مطالبات مفتوحة</div><div><b class="num">'+fmt(due)+'</b>مبالغ مطالبات لم تُستلم</div><div><b class="num">'+fmt(mc)+'</b>تكلفة الصيانة هذا الشهر</div></div>';
-  var al=[];FL.v.forEach(function(v){if(v.status==="sold")return;[["ins_until","التأمين"],["reg_until","الاستمارة"],["insp_until","الفحص الدوري"]].forEach(function(f){var n=flDays(v[f[0]]);if(n!=null&&n<=30)al.push({v:v,f:f[1],d:v[f[0]],n:n})})});
-  FL.m.forEach(function(x){var n=flDays(x.next_due);if(n!=null&&n<=14){var later=FL.m.some(function(y){return y.vehicle_id===x.vehicle_id&&y.kind===x.kind&&(y.day||"")>(x.day||"")});if(!later)al.push({v:flV(x.vehicle_id)||{},f:"موعد "+(x.kind||"صيانة"),d:x.next_due,n:n})}});
+/* ---------- datasets (fields mirror the Excel sheets) ---------- */
+var FL_DS={
+ fv:{t:"fleet_vehicles",ord:"plate",f:[["plate","رقم اللوحة","text",1],["vtype","النوع","sel",{car:"سيارة",bike:"دراجة آلية"}],["reg_type","نوع التسجيل"],["make","الماركة"],["model","الطراز"],["year","سنة الصنع","num"],["serial_no","الرقم التسلسلي"],["chassis","رقم الهيكل"],["color","اللون الأساسي"],
+   ["tracker","جهاز تتبع","sel",{"جهاز":"جهاز","لايوجد":"لايوجد"}],["reg_until","انتهاء رخصة السير","exp"],["insp_until","انتهاء الفحص","exp"],["ins_until","انتهاء التأمين","exp"],["status","وضع المركبة"],["license_type","نوع الرخصة"],
+   ["auth_status","حالة المركبة (التفويض)"],["auth_name","اسم المفوض"],["auth_until","نهاية التفويض","exp"],["auth_phone","جوال المفوض"],
+   ["oil_odo","عداد زيت المكينة","num"],["oil_next","التغيير القادم","num"],["gear_odo","عداد زيت القير","num"],["gear_next","الحد الأقصى لزيت القير","num"],["notes","ملاحظات","wide"]]},
+ fm:{t:"fleet_maint",ord:"day",f:[["plate","اللوحة","text",1],["vehicle_type","نوع المركبة"],["driver","السائق"],["day","تاريخ الفحص","date"],["done_on","تاريخ الانتهاء من الإصلاح","date"],["kind","نوع الصيانة"],["parts","القطع التالفة أو المعدلة","wide"],
+   ["parts_cost","تكلفة القطع","num"],["labor_cost","تكلفة شغل اليد","num"],["workshop","ورشة الإصلاح"],["unrepaired","القطع التي لم تصلح"],["notes","الملاحظة","wide"]]},
+ fa:{t:"fleet_accidents",ord:"day",f:[["category","التصنيف","sel",{bike:"حوادث الدبابات",liability:"نسبة تحمل حوادث",lease:"حوادث سيارات التمليك"}],["report_no","رقم الحادث نجم/المرور"],["day","تاريخ الحادث","date"],["plate","رقم المركبة"],["vehicle_type","نوع المركبة"],
+   ["rider_name","اسم المندوب","text",1],["rider_iqama","هوية المندوب"],["liability_text","نسبة الخطأ","liab"],["repair_party","جهة / حالة الإصلاح"],["amount","مبلغ التحمل","num"],["notes","الملاحظات","wide"]]},
+ fc:{t:"fleet_claims",ord:"day",f:[["report_no","رقم الحادث نجم/المرور"],["day","تاريخ الحادث","date"],["plate","رقم المركبة"],["vehicle_type","نوع المركبة"],["rider_name","اسم المندوب","text",1],["rider_iqama","هوية المندوب"],["liability_text","نسبة الخطأ","liab"],
+   ["amount","مبلغ التقدير","num"],["insurer","جهة المطالبة"],["claim_no","رقم المطالبة"],["repair_party","جهة الإصلاح"],["status","الحالة","sel",{open:"مفتوحة",review:"قيد الدراسة",paid:"تم التحويل",rejected:"مرفوضة"}],["received","المبلغ المستلم","num"],["notes","ملاحظات","wide"]]},
+ fi:{t:"fleet_inventory",ord:"day",f:[["plate","رقم اللوحة","text",1],["reg_no","رقم الاستمارة"],["driver","سائق المركبة"],["iqama","رقم الإقامة"],["phone","رقم الجوال"],["day","تاريخ الجرد","date"],["km","الكيلومترات","num"],["damages","الأضرار الواضحة","wide"],
+   ["damage_type","نوع الضرر"],["caused_by","المتسبب في الضرر"],["estimate","تقدير مبلغ الإصلاح"],["pre_check","فحص قبل الاستخدام"],["post_check","فحص بعد الاستخدام"],["status","حالة المركبة"],["rider_damage","تلفيات المندوب"],["notes","ملاحظات","wide"]]}};
+function flReady(ks){var w=ks.filter(function(k){return !AC[k].loaded});if(!w.length)return true;w.forEach(function(k){acLoad(k)});return false}
+function flWait(){return '<section class="panel"><p class="hint" style="margin:0">جارٍ تحميل بيانات الأسطول…</p></section>'}
+function flHead(k,title,extra){return '<div class="stmthead"><h2>'+title+'</h2><div class="stmttools">'+(extra||"")+'<button class="btn pri" data-acadd="'+k+'">+ إضافة</button></div></div>'}
+function flSearch(k,ph){return '<input id="acQ_'+k+'q" placeholder="'+(ph||"بحث…")+'" value="'+esc(AC.q[k+"q"]||"")+'">'}
+function flImport(){return '<section class="panel"><div class="row" style="align-items:center"><label class="btn">استيراد ملف أسطول المركبات (Excel)<input type="file" id="acFile_fl" accept=".xlsx,.xls" hidden></label><span class="hint" style="margin:0">يقرأ كل أوراق الملف (الدبابات، السيارات، الصيانة، التفاويض، الحوادث، المطالبات، نسبة التحمل، التمليك، الجرد، الزيت) ويستبدل كل بيانات الأسطول الحالية.</span></div>'+flMsg("acimpfl")+'</section>'}
+function flPills(key,opts){var cur=AC.q[key]||opts[0][0];return '<div class="fltools">'+opts.map(function(o){return '<button class="btn sm'+(cur===o[0]?" pri":"")+'" data-flpill="'+key+':'+o[0]+'">'+o[1]+'</button>'}).join("")+'</div>'}
+
+function flHome(){if(!flReady(["fv","fm","fa","fc","fi"]))return flWait();
+  var V=AC.fv.rows,cars=V.filter(function(v){return v.vtype!=="bike"}),bikes=V.filter(function(v){return v.vtype==="bike"});
+  var liab=AC.fa.rows.filter(function(a){return a.category!=="bike"}).reduce(function(s,a){return s+(+a.amount||0)},0);
+  var clm=AC.fc.rows.reduce(function(s,c){return s+(+c.amount||0)},0),mc=AC.fm.rows.reduce(function(s,m){return s+(+m.parts_cost||0)+(+m.labor_cost||0)},0);
+  var tiles='<div class="sttiles fl"><div><b class="num">'+cars.length+'</b>سيارات</div><div><b class="num">'+bikes.length+'</b>دبابات</div><div><b class="num">'+AC.fa.rows.length+'</b>حوادث مسجلة</div><div><b class="num">'+fmt(liab)+'</b>مبالغ التحمل المثبتة</div><div><b class="num">'+AC.fc.rows.length+'</b>مطالبات</div><div><b class="num">'+fmt(clm)+'</b>مبالغ التقدير</div><div><b class="num">'+fmt(mc)+'</b>تكاليف الصيانة</div></div>';
+  var al=[];V.forEach(function(v){[["reg_until","رخصة السير"],["insp_until","الفحص"],["ins_until","التأمين"],["auth_until","التفويض"]].forEach(function(f){var n=flDays(v[f[0]]);if(n!=null&&n<=30)al.push({v:v,f:f[1],d:v[f[0]],n:n})});
+    if(v.oil_odo!=null&&v.oil_next!=null&&v.oil_next-v.oil_odo<=0)al.push({v:v,f:"زيت المكينة",d:null,n:-1,t:"العداد "+fmt(v.oil_odo)+" تجاوز "+fmt(v.oil_next)})});
   al.sort(function(a,b){return a.n-b.n});
-  var rows=al.map(function(x,i){return '<tr><td class="num">'+(i+1)+'</td><td>'+esc(x.v.plate||"—")+'</td><td>'+flRider(x.v.rider_id)+'</td><td>'+esc(x.f)+'</td><td>'+flExp(x.d)+'</td></tr>'}).join("");
-  return '<section class="panel"><h2 style="margin:0 0 10px">ملخص الأسطول</h2>'+tiles+'</section>'+
-    '<section class="panel"><h2 style="margin:0 0 10px">تنبيهات المستندات والصيانة (خلال 30 يوماً أو منتهية)</h2><div class="tbl"><table><thead><tr><th>م</th><th>اللوحة</th><th>المندوب</th><th>البند</th><th>التاريخ</th></tr></thead><tbody>'+
-    (rows||'<tr><td class="empty" colspan="5">لا توجد تنبيهات. سجّل تواريخ انتهاء التأمين والاستمارة والفحص في صفحة «المركبات».</td></tr>')+'</tbody></table></div></section>'}
+  var rows=al.map(function(x,i){return '<tr><td class="num">'+(i+1)+'</td><td><b>'+esc(x.v.plate)+'</b></td><td>'+(x.v.vtype==="bike"?"دراجة":"سيارة")+'</td><td>'+esc(x.v.auth_name||"—")+'</td><td>'+esc(x.f)+'</td><td>'+(x.t?'<span class="flchip fl-bad">'+esc(x.t)+'</span>':flExp(x.d))+'</td></tr>'}).join("");
+  return flImport()+'<section class="panel"><h2 style="margin:0 0 10px">ملخص الأسطول</h2>'+tiles+'</section><section class="panel"><h2 style="margin:0 0 10px">تنبيهات (منتهية أو تنتهي خلال 30 يوماً)</h2><div class="tbl"><table><thead><tr><th>م</th><th>اللوحة</th><th>النوع</th><th>المفوض</th><th>البند</th><th>التاريخ</th></tr></thead><tbody>'+
+    (rows||'<tr><td class="empty" colspan="6">لا توجد تنبيهات.</td></tr>')+'</tbody></table></div></section>'}
+function flVeh(){if(!flReady(["fv"]))return flWait();var t=AC.q.fv_typ||"car",all=AC.fv.rows.filter(function(v){return t==="bike"?v.vtype==="bike":v.vtype!=="bike"}),rows=acFilter("fv",all);
+  var cols=t==="bike"?["plate","reg_type","make","model","year","serial_no","chassis","color","tracker","reg_until","insp_until","ins_until","auth_name","notes"]:["plate","reg_type","make","model","year","serial_no","chassis","color","reg_until","insp_until","ins_until","status","license_type","auth_name","notes"];
+  return acForm("fv")+'<section class="panel">'+flHead("fv","المركبات")+flPills("fv_typ",[["car","السيارات ("+AC.fv.rows.filter(function(v){return v.vtype!=="bike"}).length+")"],["bike","الدبابات ("+AC.fv.rows.filter(function(v){return v.vtype==="bike"}).length+")"]])+
+    '<div class="fltools">'+flSearch("fv","بحث باللوحة أو الهيكل أو المفوض…")+'<span class="chip">المعروض: <b class="num">'+rows.length+'</b></span></div>'+acTable("fv",rows,cols)+flMsg("acimpfv")+'</section>'}
+function flAuth(){if(!flReady(["fv"]))return flWait();var rows=acFilter("fv",AC.fv.rows),st={};AC.fv.rows.forEach(function(v){var s=v.auth_status||"—";st[s]=(st[s]||0)+1});
+  return acForm("fv")+'<section class="panel">'+flHead("fv","تفاويض أسطول الدعم المطور")+'<div class="sttiles fl">'+Object.keys(st).sort(function(a,b){return st[b]-st[a]}).slice(0,6).map(function(s){return '<div><b class="num">'+st[s]+'</b>'+esc(s)+'</div>'}).join("")+'</div>'+
+    '<div class="fltools">'+flSearch("fv","بحث باللوحة أو اسم المفوض…")+'</div>'+acTable("fv",rows,["plate","reg_type","make","model","year","chassis","color","auth_status","auth_name","auth_until","auth_phone"])+flMsg("acimpfv")+'</section>'}
+function flMnt(){if(!flReady(["fm"]))return flWait();var rows=acFilter("fm",AC.fm.rows).slice().sort(function(a,b){return (b.day||"").localeCompare(a.day||"")});
+  var p=rows.reduce(function(s,m){return s+(+m.parts_cost||0)},0),l=rows.reduce(function(s,m){return s+(+m.labor_cost||0)},0);
+  return acForm("fm")+'<section class="panel">'+flHead("fm","صيانة السيارات")+'<div class="sttiles fl"><div><b class="num">'+rows.length+'</b>عملية</div><div><b class="num">'+fmt(p)+'</b>تكلفة القطع</div><div><b class="num">'+fmt(l)+'</b>شغل اليد</div><div><b class="num">'+fmt(p+l)+'</b>الإجمالي</div></div>'+
+    '<div class="fltools">'+flSearch("fm","بحث باللوحة أو السائق أو الورشة…")+'</div>'+acTable("fm",rows,["plate","vehicle_type","driver","day","done_on","kind","parts","parts_cost","labor_cost","workshop","unrepaired","notes"])+flMsg("acimpfm")+'</section>'}
+function flOil(){if(!flReady(["fv"]))return flWait();var rows=acFilter("fv",AC.fv.rows.filter(function(v){return v.vtype!=="bike"}));
+  return acForm("fv")+'<section class="panel">'+flHead("fv","تتبع الزيت (السيارات)")+'<p class="hint" style="margin:0 0 8px">لتحديث العداد اضغط «تعديل» على السيارة. يظهر تنبيه في لوحة الأسطول إذا وصل عداد الزيت للتغيير القادم.</p><div class="fltools">'+flSearch("fv","بحث باللوحة…")+'</div>'+
+    acTable("fv",rows,["plate","make","model","auth_name","oil_odo","oil_next","gear_odo","gear_next"])+'</section>'}
+function flAcc(){if(!flReady(["fa"]))return flWait();var c=AC.q.fa_cat||"bike",all=AC.fa.rows.filter(function(a){return (a.category||"bike")===c}),rows=acFilter("fa",all).slice().sort(function(a,b){return (b.day||"").localeCompare(a.day||"")});
+  var n=function(x){return AC.fa.rows.filter(function(a){return (a.category||"bike")===x}).length},amt=rows.reduce(function(s,a){return s+(+a.amount||0)},0),onR=rows.filter(function(a){return a.at_fault==="rider"}).length;
+  return acForm("fa")+'<section class="panel">'+flHead("fa","الحوادث ونسبة التحمل")+flPills("fa_cat",[["bike","حوادث الدبابات ("+n("bike")+")"],["liability","نسبة تحمل حوادث ("+n("liability")+")"],["lease","حوادث سيارات التمليك ("+n("lease")+")"]])+
+    '<div class="sttiles fl"><div><b class="num">'+rows.length+'</b>حادث</div><div><b class="num">'+onR+'</b>الخطأ على المندوب</div>'+(c!=="bike"?'<div><b class="num">'+fmt(amt)+'</b>مبالغ التحمل المثبتة</div>':'')+'</div>'+
+    '<div class="fltools">'+flSearch("fa","بحث برقم الحادث أو اللوحة أو المندوب…")+'</div>'+acTable("fa",rows,["report_no","day","plate","vehicle_type","rider_name","rider_iqama","liability_text","repair_party"].concat(c!=="bike"?["amount"]:[]).concat(["notes"]))+flMsg("acimpfa")+'</section>'}
+function flClm(){if(!flReady(["fc"]))return flWait();var rows=acFilter("fc",AC.fc.rows).slice().sort(function(a,b){return (b.day||"").localeCompare(a.day||"")});
+  var amt=rows.reduce(function(s,c){return s+(+c.amount||0)},0),paid=rows.filter(function(c){return c.status==="paid"}).reduce(function(s,c){return s+(+c.received||+c.amount||0)},0);
+  return acForm("fc")+'<section class="panel">'+flHead("fc","مطالبات حوادث المركبات (سيارات ودبابات)")+'<div class="sttiles fl"><div><b class="num">'+rows.length+'</b>مطالبة</div><div><b class="num">'+fmt(amt)+'</b>مبالغ التقدير</div><div><b class="num">'+fmt(paid)+'</b>تم تحويله</div><div><b class="num">'+fmt(Math.max(0,amt-paid))+'</b>المتبقي</div></div>'+
+    '<div class="fltools">'+flSearch("fc","بحث برقم الحادث أو اللوحة أو المندوب أو رقم المطالبة…")+'</div>'+acTable("fc",rows,["report_no","day","plate","vehicle_type","rider_name","liability_text","amount","insurer","claim_no","repair_party","status","notes"])+flMsg("acimpfc")+'</section>'}
+function flInv(){if(!flReady(["fi"]))return flWait();var rows=acFilter("fi",AC.fi.rows);
+  return acForm("fi")+'<section class="panel">'+flHead("fi","الجرد الدوري للمركبات")+'<div class="fltools">'+flSearch("fi","بحث باللوحة أو السائق…")+'</div>'+acTable("fi",rows,["plate","reg_no","driver","iqama","phone","day","km","damages","damage_type","caused_by","estimate","pre_check","post_check","status","rider_damage","notes"])+flMsg("acimpfi")+'</section>'}
+function vFleet(){return ({fl_home:flHome,fl_veh:flVeh,fl_auth:flAuth,fl_mnt:flMnt,fl_oil:flOil,fl_acc:flAcc,fl_clm:flClm,fl_inv:flInv}[view]||flHome)()}
 
-/* ---------- vehicles ---------- */
-function flVeh(){var e=FL.edit.v?flV(FL.edit.v)||{}:{};
-  var form='<section class="panel">'+flFormHead("v","مركبة")+'<div class="flform">'+
-    flIn("fvPlate","رقم اللوحة *",e.plate,"text",{ph:"مثال: أ ب ج 1234"})+
-    '<label>النوع<select id="fvType">'+flOpts({car:"سيارة",bike:"دراجة نارية"},e.vtype||"car")+'</select></label>'+
-    flIn("fvMake","الشركة المصنعة",e.make,"text",{ph:"تويوتا"})+flIn("fvModel","الموديل",e.model,"text",{ph:"هايلكس"})+flIn("fvYear","سنة الصنع",e.year,"number")+flIn("fvColor","اللون",e.color)+flIn("fvChassis","رقم الهيكل",e.chassis)+
-    '<label>المندوب المستلم'+flRiderSel("fvRider",e.rider_id)+'</label>'+
-    '<label>الملكية<select id="fvOwn">'+flOpts({owned:"ملك الشركة",rented:"مستأجرة",rider:"ملك المندوب"},e.ownership||"owned")+'</select></label>'+flIn("fvRent","شركة التأجير",e.rent_co)+
-    flIn("fvIns","شركة التأمين",e.insurer)+flIn("fvPol","رقم الوثيقة",e.policy_no)+flIn("fvInsU","انتهاء التأمين",e.ins_until,"date")+flIn("fvRegU","انتهاء الاستمارة",e.reg_until,"date")+flIn("fvInspU","انتهاء الفحص الدوري",e.insp_until,"date")+
-    '<label>الحالة<select id="fvSt">'+flOpts(FL_VST,e.status||"active")+'</select></label>'+flIn("fvNotes","ملاحظات",e.notes,"text",{wide:1})+
-    '<div>'+flSaveBtn("v")+'</div></div>'+flMsg("v")+'</section>';
-  var q=(FL.q.v||"").toLowerCase(),list=FL.v.filter(function(v){return !q||[v.plate,v.make,v.model,v.rider_id,cname(v.rider_id),v.insurer].join(" ").toLowerCase().indexOf(q)>=0});
-  var rows=list.map(function(v,i){return '<tr><td class="num">'+(i+1)+'</td><td><b>'+esc(v.plate)+'</b></td><td>'+(v.vtype==="bike"?"دراجة":"سيارة")+'</td><td>'+esc([v.make,v.model,v.year].filter(Boolean).join(" "))+'</td><td>'+flRider(v.rider_id)+'</td><td>'+esc({owned:"الشركة",rented:"مستأجرة",rider:"المندوب"}[v.ownership]||"")+(v.rent_co?' · '+esc(v.rent_co):'')+'</td><td>'+esc(v.insurer||"—")+'</td><td>'+flExp(v.ins_until)+'</td><td>'+flExp(v.reg_until)+'</td><td>'+flExp(v.insp_until)+'</td><td><span class="flchip '+({active:"fl-ok",maint:"fl-warn",out:"fl-bad"}[v.status]||"fl-mid")+'">'+esc(FL_VST[v.status]||v.status||"")+'</span></td><td>'+flBtns("v",v.id)+'</td></tr>'}).join("");
-  return form+'<section class="panel"><h2 style="margin:0 0 10px">سجل المركبات ('+FL.v.length+')</h2><div class="fltools"><input id="flQv" placeholder="بحث باللوحة أو المندوب…" value="'+esc(FL.q.v||"")+'"></div><div class="tbl"><table><thead><tr><th>م</th><th>اللوحة</th><th>النوع</th><th>المركبة</th><th>المندوب</th><th>الملكية</th><th>التأمين</th><th>انتهاء التأمين</th><th>الاستمارة</th><th>الفحص</th><th>الحالة</th><th></th></tr></thead><tbody>'+
-    (rows||'<tr><td class="empty" colspan="12">لم تُسجل مركبات بعد.</td></tr>')+'</tbody></table></div></section>'}
-
-/* ---------- maintenance ---------- */
-function flMnt(){var e=FL.edit.m?(FL.m.filter(function(x){return String(x.id)===String(FL.edit.m)})[0]||{}):{};
-  var form='<section class="panel">'+flFormHead("m","عملية صيانة")+(FL.v.length?'':'<p class="hint">أضف المركبات أولاً من صفحة «المركبات».</p>')+'<div class="flform">'+
-    '<label>المركبة *'+flVehSel("fmVeh",e.vehicle_id)+'</label>'+flIn("fmDay","التاريخ *",e.day||stToday(),"date")+
-    '<label>نوع الصيانة<select id="fmKind">'+FL_MK.map(function(k){return '<option'+(e.kind===k?" selected":"")+'>'+k+'</option>'}).join("")+'</select></label>'+
-    flIn("fmShop","الورشة",e.workshop)+flIn("fmOdo","قراءة العداد (كم)",e.odometer,"number")+flIn("fmCost","التكلفة (ريال)",e.cost,"number")+
-    '<label>على حساب<select id="fmPaid">'+flOpts({company:"الشركة",rider:"المندوب",insurance:"التأمين"},e.paid_by||"company")+'</select></label>'+flIn("fmNext","موعد الصيانة القادمة",e.next_due,"date")+flIn("fmNotes","التفاصيل",e.notes,"text",{wide:1})+
-    '<div>'+flSaveBtn("m")+'</div></div>'+flMsg("m")+'</section>';
-  var fv=FL.q.mv||"",fm=FL.q.mm||"",ms={};FL.m.forEach(function(x){if(x.day)ms[x.day.slice(0,7)]=1});
-  var list=FL.m.filter(function(x){return (!fv||String(x.vehicle_id)===fv)&&(!fm||String(x.day||"").slice(0,7)===fm)}).sort(function(a,b){return (b.day||"").localeCompare(a.day||"")});
-  var tot=list.reduce(function(s,x){return s+(+x.cost||0)},0);
-  var rows=list.map(function(x,i){var v=flV(x.vehicle_id)||{};return '<tr><td class="num">'+(i+1)+'</td><td>'+flD(x.day)+'</td><td><b>'+esc(v.plate||"—")+'</b></td><td>'+flRider(v.rider_id)+'</td><td>'+esc(x.kind||"")+'</td><td>'+esc(x.workshop||"—")+'</td><td class="num">'+flN(x.odometer)+'</td><td class="num">'+flN(x.cost)+'</td><td>'+esc({company:"الشركة",rider:"المندوب",insurance:"التأمين"}[x.paid_by]||"")+'</td><td>'+(x.next_due?flExp(x.next_due):"—")+'</td><td style="white-space:normal">'+esc(x.notes||"")+'</td><td>'+flBtns("m",x.id)+'</td></tr>'}).join("");
-  return form+'<section class="panel"><h2 style="margin:0 0 10px">سجل الصيانة</h2><div class="fltools">'+flVehSel("flQmv",fv,"كل المركبات")+'<select id="flQmm"><option value="">كل الأشهر</option>'+Object.keys(ms).sort().reverse().map(function(k){return '<option value="'+k+'"'+(k===fm?" selected":"")+'>'+k+'</option>'}).join("")+'</select><span class="chip">الإجمالي: <b class="num">'+fmt(tot)+'</b> ريال</span></div><div class="tbl"><table><thead><tr><th>م</th><th>التاريخ</th><th>اللوحة</th><th>المندوب</th><th>النوع</th><th>الورشة</th><th>العداد</th><th>التكلفة</th><th>على حساب</th><th>القادمة</th><th>التفاصيل</th><th></th></tr></thead><tbody>'+
-    (rows||'<tr><td class="empty" colspan="12">لا توجد عمليات صيانة.</td></tr>')+'</tbody></table></div></section>'}
-
-/* ---------- accidents ---------- */
-function flLiab(p){if(p==null||p==="")return '<span class="flchip fl-mid">لم تحدد</span>';p=+p;return '<span class="flchip '+(p===0?"fl-ok":p>=75?"fl-bad":"fl-warn")+'">'+p+'%</span>'}
-function flAcc(){var e=FL.edit.a?flA(FL.edit.a)||{}:{};
-  var form='<section class="panel">'+flFormHead("a","حادث")+'<div class="flform">'+
-    '<label>المركبة *'+flVehSel("faVeh",e.vehicle_id)+'</label>'+'<label>المندوب وقت الحادث'+flRiderSel("faRider",e.rider_id)+'</label>'+flIn("faDay","تاريخ الحادث *",e.day||stToday(),"date")+flIn("faPlace","المكان",e.place)+
-    flIn("faRep","رقم تقرير نجم / المرور",e.report_no)+flIn("faOther","الطرف الآخر",e.other_party,"text",{ph:"الاسم / اللوحة / شركة تأمينه"})+
-    '<label>نسبة تحمل سائقنا<select id="faLiab"><option value="">لم تحدد</option>'+[0,25,50,75,100].map(function(p){return '<option value="'+p+'"'+(e.liability!=null&&+e.liability===p?" selected":"")+'>'+p+'%</option>'}).join("")+'</select></label>'+
-    flIn("faDmg","تقدير الأضرار (ريال)",e.damage,"number")+flIn("faRepair","تكلفة الإصلاح الفعلية",e.repair_cost,"number")+flIn("faShare","المبلغ على المندوب",e.rider_share,"number")+
-    '<label>الحالة<select id="faSt">'+flOpts(FL_ACST,e.status||"open")+'</select></label>'+flIn("faNotes","وصف الحادث",e.notes,"text",{wide:1})+
-    '<div>'+flSaveBtn("a")+'</div></div>'+flMsg("a")+'<p class="hint" style="margin:6px 0 0">نسبة التحمل حسب تقرير نجم/المرور: 0% الطرف الآخر مخطئ بالكامل (نطالب تأمينه)، 100% سائقنا مخطئ بالكامل.</p></section>';
-  var rows=FL.a.slice().sort(function(a,b){return (b.day||"").localeCompare(a.day||"")}).map(function(x,i){var v=flV(x.vehicle_id)||{},cl=FL.c.filter(function(c){return String(c.accident_id)===String(x.id)});
-    return '<tr><td class="num">'+(i+1)+'</td><td>'+flD(x.day)+'</td><td><b>'+esc(v.plate||"—")+'</b></td><td>'+flRider(x.rider_id)+'</td><td>'+esc(x.place||"—")+'</td><td class="num">'+esc(x.report_no||"—")+'</td><td>'+flLiab(x.liability)+'</td><td class="num">'+flN(x.damage)+'</td><td class="num">'+flN(x.repair_cost)+'</td><td class="num">'+flN(x.rider_share)+'</td><td>'+(cl.length?'<span class="flchip fl-ok">'+cl.length+' مطالبة</span>':'—')+'</td><td><span class="flchip '+({open:"fl-bad",repair:"fl-warn",closed:"fl-ok"}[x.status]||"fl-mid")+'">'+esc(FL_ACST[x.status]||"")+'</span></td><td style="white-space:normal">'+esc(x.notes||"")+'</td><td>'+flBtns("a",x.id)+'</td></tr>'}).join("");
-  return form+'<section class="panel"><h2 style="margin:0 0 10px">سجل الحوادث ('+FL.a.length+')</h2><div class="tbl"><table><thead><tr><th>م</th><th>التاريخ</th><th>اللوحة</th><th>المندوب</th><th>المكان</th><th>رقم التقرير</th><th>نسبة التحمل</th><th>تقدير الأضرار</th><th>تكلفة الإصلاح</th><th>على المندوب</th><th>المطالبات</th><th>الحالة</th><th>الوصف</th><th></th></tr></thead><tbody>'+
-    (rows||'<tr><td class="empty" colspan="14">لا توجد حوادث مسجلة.</td></tr>')+'</tbody></table></div></section>'}
-
-/* ---------- claims ---------- */
-function flClm(){var e=FL.edit.c?(FL.c.filter(function(x){return String(x.id)===String(FL.edit.c)})[0]||{}):{};
-  var accOpts='<option value="">بدون حادث مرتبط</option>'+FL.a.map(function(a){var v=flV(a.vehicle_id)||{};return '<option value="'+a.id+'"'+(String(e.accident_id||"")===String(a.id)?" selected":"")+'>'+esc((a.day||"")+" · "+(v.plate||"—")+(a.report_no?" · "+a.report_no:""))+'</option>'}).join("");
-  var form='<section class="panel">'+flFormHead("c","مطالبة تعويض")+'<div class="flform">'+
-    '<label>الحادث المرتبط<select id="fcAcc">'+accOpts+'</select></label>'+'<label>المركبة'+flVehSel("fcVeh",e.vehicle_id)+'</label>'+
-    flIn("fcIns","شركة التأمين المطالَبة *",e.insurer)+flIn("fcNo","رقم المطالبة",e.claim_no)+flIn("fcFiled","تاريخ تقديم المطالبة",e.filed_on||stToday(),"date")+
-    flIn("fcAmt","المبلغ المطالب به",e.amount,"number")+flIn("fcApp","المبلغ المعتمد",e.approved,"number")+flIn("fcRec","المبلغ المستلم",e.received,"number")+flIn("fcRecOn","تاريخ الاستلام",e.received_on,"date")+
-    '<label>الحالة<select id="fcSt">'+flOpts(FL_CLST,e.status||"open")+'</select></label>'+flIn("fcNotes","ملاحظات",e.notes,"text",{wide:1})+
-    '<div>'+flSaveBtn("c")+'</div></div>'+flMsg("c")+'</section>';
-  var s={a:0,p:0,r:0};FL.c.forEach(function(c){if(c.status==="rejected")return;s.a+=+c.amount||0;s.p+=+c.approved||0;s.r+=+c.received||0});
-  var tiles='<div class="sttiles fl"><div><b class="num">'+fmt(s.a)+'</b>إجمالي المطالب به</div><div><b class="num">'+fmt(s.p)+'</b>المعتمد</div><div><b class="num">'+fmt(s.r)+'</b>المستلم</div><div><b class="num">'+fmt(Math.max(0,(s.p||s.a)-s.r))+'</b>المتبقي</div></div>';
-  var rows=FL.c.slice().sort(function(a,b){return (b.filed_on||"").localeCompare(a.filed_on||"")}).map(function(x,i){var a=flA(x.accident_id),v=flV(x.vehicle_id||(a&&a.vehicle_id))||{},rem=Math.max(0,(+(x.approved!=null?x.approved:x.amount)||0)-(+x.received||0));
-    return '<tr><td class="num">'+(i+1)+'</td><td>'+flD(x.filed_on)+'</td><td>'+esc(x.insurer||"")+'</td><td class="num">'+esc(x.claim_no||"—")+'</td><td><b>'+esc(v.plate||"—")+'</b></td><td>'+(a?flD(a.day)+' '+flLiab(a.liability):'—')+'</td><td class="num">'+flN(x.amount)+'</td><td class="num">'+flN(x.approved)+'</td><td class="num">'+flN(x.received)+'</td><td class="num">'+(x.status==="rejected"?"—":fmt(rem))+'</td><td><span class="flchip '+({open:"fl-warn",review:"fl-warn",approved:"fl-mid",paid:"fl-ok",rejected:"fl-bad"}[x.status]||"fl-mid")+'">'+esc(FL_CLST[x.status]||"")+'</span></td><td style="white-space:normal">'+esc(x.notes||"")+'</td><td>'+flBtns("c",x.id)+'</td></tr>'}).join("");
-  return form+'<section class="panel"><h2 style="margin:0 0 10px">مطالبات التعويض من شركات التأمين</h2>'+tiles+'<div class="tbl"><table><thead><tr><th>م</th><th>التقديم</th><th>شركة التأمين</th><th>رقم المطالبة</th><th>اللوحة</th><th>الحادث</th><th>المطالب به</th><th>المعتمد</th><th>المستلم</th><th>المتبقي</th><th>الحالة</th><th>ملاحظات</th><th></th></tr></thead><tbody>'+
-    (rows||'<tr><td class="empty" colspan="13">لا توجد مطالبات.</td></tr>')+'</tbody></table></div></section>'}
-
-function vFleet(){if(!FL.loaded){flLoad();return '<section class="panel"><p class="hint" style="margin:0">جارٍ تحميل بيانات الأسطول…</p></section>'}
-  var err=FL.err?'<div class="note">تعذّر تحميل بيانات الأسطول: '+esc(FL.err)+'</div>':'';
-  return err+({fl_home:flHome,fl_veh:flVeh,fl_mnt:flMnt,fl_acc:flAcc,fl_clm:flClm}[view]||flHome)()}
-
-/* ---------- save / edit / delete ---------- */
-function flRow(k){
-  if(k==="v"){var p=flVal("fvPlate");if(!p)return "اكتب رقم اللوحة.";return {plate:p,vtype:flVal("fvType"),make:flStr("fvMake"),model:flStr("fvModel"),year:flNum("fvYear"),color:flStr("fvColor"),chassis:flStr("fvChassis"),rider_id:flStr("fvRider"),ownership:flVal("fvOwn"),rent_co:flStr("fvRent"),insurer:flStr("fvIns"),policy_no:flStr("fvPol"),ins_until:flStr("fvInsU"),reg_until:flStr("fvRegU"),insp_until:flStr("fvInspU"),status:flVal("fvSt"),notes:flStr("fvNotes")}}
-  if(k==="m"){if(!flVal("fmVeh"))return "اختر المركبة.";if(!flVal("fmDay"))return "اختر التاريخ.";return {vehicle_id:+flVal("fmVeh"),day:flStr("fmDay"),kind:flVal("fmKind"),workshop:flStr("fmShop"),odometer:flNum("fmOdo"),cost:flNum("fmCost"),paid_by:flVal("fmPaid"),next_due:flStr("fmNext"),notes:flStr("fmNotes")}}
-  if(k==="a"){if(!flVal("faVeh"))return "اختر المركبة.";if(!flVal("faDay"))return "اختر تاريخ الحادث.";var l=flVal("faLiab");return {vehicle_id:+flVal("faVeh"),rider_id:flStr("faRider"),day:flStr("faDay"),place:flStr("faPlace"),report_no:flStr("faRep"),other_party:flStr("faOther"),liability:l===""?null:+l,damage:flNum("faDmg"),repair_cost:flNum("faRepair"),rider_share:flNum("faShare"),status:flVal("faSt"),notes:flStr("faNotes")}}
-  if(k==="c"){if(!flVal("fcIns"))return "اكتب شركة التأمين.";var ac=flVal("fcAcc"),a=ac?flA(ac):null,vv=flVal("fcVeh")||(a&&a.vehicle_id)||"";return {accident_id:ac?+ac:null,vehicle_id:vv?+vv:null,insurer:flVal("fcIns"),claim_no:flStr("fcNo"),filed_on:flStr("fcFiled"),amount:flNum("fcAmt"),approved:flNum("fcApp"),received:flNum("fcRec"),received_on:flStr("fcRecOn"),status:flVal("fcSt"),notes:flStr("fcNotes")}}}
-function flSave(k){var o=flRow(k);if(typeof o==="string")return flSetMsg(k,o,true);var id=FL.edit[k];flSetMsg(k,"جارٍ الحفظ…");
-  var q=id?sb.from(FL_T[k]).update(o).eq("id",id).select():sb.from(FL_T[k]).insert(o).select();
-  q.then(function(r){if(r.error)return flSetMsg(k,"تعذّر الحفظ: "+r.error.message,true);var row=r.data&&r.data[0];
-    if(id)FL[k]=FL[k].map(function(x){return String(x.id)===String(id)?row:x});else FL[k].unshift(row);
-    FL.edit[k]=null;FL.msg[k]={t:id?"تم حفظ التعديل.":"تمت الإضافة.",bad:false};render()})}
-function flDel(k,id){var nm={v:"المركبة",m:"عملية الصيانة",a:"الحادث",c:"المطالبة"}[k];
-  if(!confirm("حذف "+nm+" نهائياً؟"+(k==="v"?" ستُحذف عمليات الصيانة التابعة لها أيضاً.":"")))return;
-  sb.from(FL_T[k]).delete().eq("id",id).then(function(r){if(r.error)return flSetMsg(k,"تعذّر الحذف: "+r.error.message,true);
-    FL[k]=FL[k].filter(function(x){return String(x.id)!==String(id)});if(k==="v")FL.m=FL.m.filter(function(x){return String(x.vehicle_id)!==String(id)});
-    FL.msg[k]={t:"تم الحذف.",bad:false};render()})}
-document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-flsave],[data-fledit],[data-fldel],[data-flcancel],[data-sec]");if(!t)return;
+/* ---------- fleet Excel import ---------- */
+function flParse(sh){var g=function(re){var n=Object.keys(sh).filter(function(x){return re.test(x)})[0];return n?sh[n]:null};
+  var body=function(rows,hi){return (rows||[]).slice(hi+1).filter(function(r){return r.slice(1).some(function(c){return acS(c)})})};
+  var num=function(v){var s=acS(v);if(s==null)return null;s=digits(s).replace(/[,\s]/g,"");var n=parseFloat(s);return isNaN(n)?null:n};
+  var V={},vl=[],put=function(o){var k=flPlate(o.plate);if(!k)return;if(V[k]){Object.keys(o).forEach(function(x){if(o[x]!=null&&V[k][x]==null)V[k][x]=o[x]})}else{o.plate=acS(o.plate);V[k]=o;vl.push(o)}};
+  var ins=function(v,o){var d=acDt(v);if(!d&&acS(v))o.notes=[o.notes,"التأمين: "+acS(v)].filter(Boolean).join(" · ");return d};
+  var B=g(/درج/);body(B,0).forEach(function(r){var o={vtype:"bike",plate:r[1],reg_type:acS(r[2]),make:acS(r[3]),model:acS(r[4]),year:num(r[5]),serial_no:acS(r[6]),chassis:acS(r[7]),color:acS(r[8]),tracker:acS(r[9]),reg_until:acDt(r[10]),insp_until:acDt(r[11]),notes:acS(r[13])};o.ins_until=ins(r[12],o);put(o)});
+  var C=g(/بيانات سيارات/);body(C,0).forEach(function(r){var o={vtype:"car",plate:r[1],reg_type:acS(r[2]),make:acS(r[3]),model:acS(r[4]),year:num(r[5]),serial_no:acS(r[6]),chassis:acS(r[7]),color:acS(r[8]),reg_until:acDt(r[9]),insp_until:acDt(r[10]),status:acS(r[12]),license_type:acS(r[13]),oil_odo:num(r[14]),oil_next:num(r[15])};o.ins_until=ins(r[11],o);put(o)});
+  var A=g(/تفاويض/);body(A,0).forEach(function(r){var k=flPlate(r[1]);if(!k)return;var o={auth_status:acS(r[9]),auth_name:acS(r[10]),auth_until:acDt(r[11]),auth_phone:acPh(r[12])};
+    if(V[k])Object.keys(o).forEach(function(x){V[k][x]=o[x]});else put(Object.assign({vtype:/درج/.test(acS(r[2])||"")?"bike":"car",plate:r[1],reg_type:acS(r[2]),make:acS(r[3]),model:acS(r[4]),year:num(r[5]),serial_no:acS(r[6]),chassis:acS(r[7]),color:acS(r[8])},o))});
+  var O=g(/الزيت/);if(O){var oh=acHead2(O,/رقم اللوحة/);body(O,oh).forEach(function(r){var k=flPlate(r[1]);if(!k)return;var o={oil_odo:num(r[4]),oil_next:num(r[5]),gear_odo:num(r[6]),gear_next:num(r[7])};if(V[k])Object.keys(o).forEach(function(x){if(o[x]!=null)V[k][x]=o[x]});else put(Object.assign({vtype:"car",plate:r[1]},o))})}
+  var M=body(g(/صيانة/),0).map(function(r){return {plate:acS(r[2]),vehicle_type:acS(r[1]),driver:acS(r[3]),day:acDt(r[4]),done_on:acDt(r[5]),kind:acS(r[6]),parts:acS(r[7]),parts_cost:num(r[8]),labor_cost:num(r[9]),workshop:acS(r[10]),unrepaired:acS(r[11]),notes:acS(r[12])}}).map(function(m){m.cost=(m.parts_cost||0)+(m.labor_cost||0)||null;return m});
+  var acc=function(rows,cat,amtFromNotes){return body(rows,0).map(function(r){var lt=acS(r[7]),lp=flLiabParse(lt),o={category:cat,report_no:acS(r[1]),day:acDt(r[2]),plate:acS(r[3]),vehicle_type:acS(r[4]),rider_name:acS(r[5]),rider_iqama:acS(r[6]),liability_text:lt,liability:lp.p,at_fault:lp.w,repair_party:acS(r[8]),notes:acS(r[9])};
+    if(amtFromNotes){var m=String(o.notes||"").match(/(\d[\d,.]*)/);o.amount=m?num(m[1]):null}return o}).filter(function(o){return o.report_no||o.plate||o.rider_name})};
+  var F=[].concat(acc(g(/حوادث الدبابات/),"bike"),acc(g(/نسبة تحمل/),"liability",1),acc(g(/التمليك/),"lease",1));
+  var CL=body(g(/مطالبات/),0).map(function(r){var lt=acS(r[7]),lp=flLiabParse(lt),n=acS(r[12])||"",ins=acS(r[9]),amt=num(r[8]),paid=/تم\s*التحويل|تحويل المبلغ/.test(n);
+    return {report_no:acS(r[1]),day:acDt(r[2]),plate:acS(r[3]),vehicle_type:acS(r[4]),rider_name:acS(r[5]),rider_iqama:acS(r[6]),liability_text:lt,liability:lp.p,amount:amt,insurer:ins==="-"?null:ins,claim_no:acS(r[10])==="-"||acS(r[10])==="0"?null:acS(r[10]),repair_party:acS(r[11]),notes:n||null,status:paid?"paid":"open",received:paid?amt:null}}).filter(function(o){return o.report_no||o.plate||o.rider_name});
+  var I=body(g(/الجرد/),0).map(function(r){return {plate:acS(r[1]),reg_no:acS(r[2]),driver:acS(r[3]),iqama:acS(r[4]),phone:acPh(r[5]),day:acDt(r[6]),km:num(r[7]),damages:acS(r[8]),damage_type:acS(r[9]),caused_by:acS(r[10]),estimate:acS(r[11]),pre_check:acS(r[12]),post_check:acS(r[13]),status:acS(r[14]),rider_damage:acS(r[15]),notes:acS(r[16])}}).filter(function(o){return o.plate});
+  return {fv:vl,fm:M,fa:F,fc:CL,fi:I}}
+function acHead2(rows,re){for(var i=0;i<Math.min(rows.length,6);i++)if(rows[i].some(function(c){return re.test(String(c||""))}))return i;return 0}
+function flImportRun(file){flSetMsg("acimpfl","جارٍ قراءة الملف…");
+  loadXLSX().then(function(X){return file.arrayBuffer().then(function(buf){return acSheets(X,X.read(buf,{type:"array"}))})}).then(function(sh){var d=flParse(sh),ks=["fv","fm","fa","fc","fi"];
+    if(!d.fv.length)throw new Error("لم أجد أوراق المركبات في الملف");
+    if(!confirm("استيراد ملف الأسطول؟\n"+d.fv.length+" مركبة، "+d.fm.length+" صيانة، "+d.fa.length+" حادث، "+d.fc.length+" مطالبة، "+d.fi.length+" جرد.\nستُستبدل كل بيانات الأسطول الحالية."))return;
+    flSetMsg("acimpfl","جارٍ الحفظ…");[].concat(d.fv,d.fi).forEach(function(o){["year","km","oil_odo","oil_next","gear_odo","gear_next"].forEach(function(x){if(o[x]!=null)o[x]=Math.round(o[x])})});
+    return ["fc","fa","fm","fi","fv"].reduce(function(p,k){return p.then(function(){return sb.from(AC[k].t).delete().not("id","is",null).then(function(r){if(r.error)throw r.error})})},Promise.resolve())
+      .then(function(){return ks.reduce(function(p,k){return p.then(function(){return bkChunks(d[k],200).reduce(function(q,c){return q.then(function(){return sb.from(AC[k].t).insert(c).then(function(x){if(x.error)throw new Error(AC[k].t+": "+x.error.message)})})},Promise.resolve())})},Promise.resolve())})
+      .then(function(){return sb.rpc("fleet_seq_fix").then(function(){},function(){})}).then(function(){ks.forEach(function(k){AC[k].loaded=false});FL.msg.acimpfl={t:"تم الاستيراد: "+d.fv.length+" مركبة، "+d.fm.length+" صيانة، "+d.fa.length+" حادث، "+d.fc.length+" مطالبة، "+d.fi.length+" جرد.",bad:false};render()})})
+  .catch(function(e){flSetMsg("acimpfl","تعذّر الاستيراد: "+((e&&e.message)||e),true)})}
+document.addEventListener("change",function(e){if(e.target&&e.target.id==="acFile_fl"){var f=e.target.files&&e.target.files[0];if(f)flImportRun(f);e.target.value=""}});
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-flpill],[data-sec]");if(!t)return;
   if(t.dataset.sec){var s=flSecs();s[t.dataset.sec]=t.getAttribute("aria-expanded")!=="true";try{localStorage.setItem("hs_sec",JSON.stringify(s))}catch(x){}render();return}
-  if(t.dataset.flsave)return flSave(t.dataset.flsave);
-  if(t.dataset.flcancel){FL.edit[t.dataset.flcancel]=null;FL.msg[t.dataset.flcancel]=null;render();return}
-  var p=(t.dataset.fledit||t.dataset.fldel).split(":");
-  if(t.dataset.fledit){FL.edit[p[0]]=p[1];FL.msg[p[0]]=null;render();window.scrollTo(0,0);return}
-  flDel(p[0],p[1])});
-document.addEventListener("input",function(e){if(e.target&&e.target.id==="flQv"){FL.q.v=e.target.value;var pos=e.target.selectionStart;render();var n=document.getElementById("flQv");if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(x){}}}});
-document.addEventListener("change",function(e){var id=e.target&&e.target.id;if(id==="flQmv"){FL.q.mv=e.target.value;render()}else if(id==="flQmm"){FL.q.mm=e.target.value;render()}
-  else if(id==="faVeh"&&!flVal("faRider")){var v=flV(e.target.value),r=document.getElementById("faRider");if(v&&v.rider_id&&r)r.value=v.rider_id}});
+  var p=t.dataset.flpill.split(":");AC.q[p[0]]=p[1];render()});
+
 
 /* ---------- sidebar: «قسم التشغيل» and «قسم الأسطول» ---------- */
 function flSecs(){var s={};try{s=JSON.parse(localStorage.getItem("hs_sec")||"{}")||{}}catch(x){}return s}
@@ -2291,28 +2260,29 @@ var AC_F={
  ch:[["owner_name","اسم صاحب الحساب","text",1],["owner_iqama","رقم إقامة صاحب الحساب"],["status","الحالة","sel",{"شغال":"شغال","متاح للعمل":"متاح للعمل","محظور":"محظور","متوقف":"متوقف","لم يتم التفعيل":"لم يتم التفعيل"}],["block_reason","سبب الحظر"],
    ["worker_name","الشغال على الحساب"],["worker_iqama","إقامة الشغال"],["phone","رقم الجوال"],["stc_pay","STC Pay"],["urpay","urpay"],["iban","الآيبان"],["bank","البنك"],["holder","اسم صاحب الحساب البنكي"],
    ["orders","عدد الطلبات","num"],["start_on","تاريخ المباشرة","date"],["stop_on","تاريخ التوقف","date"],["notes","ملاحظات","wide"]]};
-function acLoad(k){if(AC.busy)return;AC.busy=true;var out=[];
-  function pg(i){return sb.from(AC[k].t).select("*").order("owner_name").range(i,i+999).then(function(r){if(r.error)throw r.error;out=out.concat(r.data);return r.data.length<1000?out:pg(i+1000)})}
-  pg(0).then(function(o){AC[k].rows=o;AC[k].loaded=true;AC.busy=false;AC[k].err="";render()}).catch(function(e){AC.busy=false;AC[k].loaded=true;AC[k].err=(e&&e.message)||String(e);render()})}
+Object.keys(FL_DS).forEach(function(k){AC[k]={t:FL_DS[k].t,rows:[],loaded:false,ord:FL_DS[k].ord};AC_F[k]=FL_DS[k].f});
+function acLoad(k){if(AC[k].busy)return;AC[k].busy=true;var out=[];
+  function pg(i){return sb.from(AC[k].t).select("*").order(AC[k].ord||"owner_name").order("id").range(i,i+999).then(function(r){if(r.error)throw r.error;out=out.concat(r.data);return r.data.length<1000?out:pg(i+1000)})}
+  pg(0).then(function(o){AC[k].rows=o;AC[k].loaded=true;AC[k].busy=false;AC[k].err="";render()}).catch(function(e){AC[k].busy=false;AC[k].loaded=true;AC[k].err=(e&&e.message)||String(e);render()})}
 function acStChip(s){if(!s)return '<span class="flchip fl-mid">—</span>';var c=/محظور/.test(s)?"fl-bad":/^شغال/.test(s)?"fl-ok":/متاح/.test(s)?"fl-warn":"fl-mid";return '<span class="flchip '+c+'">'+esc(s)+'</span>'}
-function acCell(k,f,v){if(v==null||v==="")return '—';if(f[0]==="status")return acStChip(v);if(f[0]==="vehicle")return esc({car:"سيارة",bike:"دراجة نارية"}[v]||v);if(f[2]==="date")return '<span class="num">'+esc(v)+'</span>';
+function acCell(k,f,v){if(f[2]==="exp")return flExp(v||null);if(v==null||v==="")return '—';if(f[2]==="liab")return flLiabChip(v);if(FL_DS[k]&&f[2]==="sel")return esc(f[3][v]||v);if(FL_DS[k]&&f[2]==="num"&&f[0]!=="year")return '<span class="num">'+esc(fmt(+v))+'</span>';if(f[0]==="status"&&!FL_DS[k])return acStChip(v);if(f[0]==="vehicle")return esc({car:"سيارة",bike:"دراجة نارية"}[v]||v);if(f[2]==="date")return '<span class="num">'+esc(v)+'</span>';
   if(/iqama|_id|phone|stc|urpay|iban/.test(f[0])||f[2]==="num")return '<span class="num">'+esc(v)+'</span>';return esc(v)}
-function acForm(k){var id=AC.edit[k],e=id?(AC[k].rows.filter(function(x){return x.id===id})[0]||{}):{};if(!id&&!AC.add[k])return '';
-  return '<section class="panel"><div class="stmthead"><h2>'+(id?"تعديل حساب":"إضافة حساب")+'</h2><div class="stmttools"><button class="btn sm" data-accancel="'+k+'">إلغاء</button></div></div><div class="flform">'+
+function acForm(k){var id=AC.edit[k],e=id?(AC[k].rows.filter(function(x){return String(x.id)===String(id)})[0]||{}):{};if(!id&&!AC.add[k])return '';
+  return '<section class="panel"><div class="stmthead"><h2>'+(FL_DS[k]?(id?"تعديل سجل":"إضافة سجل"):(id?"تعديل حساب":"إضافة حساب"))+'</h2><div class="stmttools"><button class="btn sm" data-accancel="'+k+'">إلغاء</button></div></div><div class="flform">'+
     AC_F[k].map(function(f){var v=e[f[0]],idn="ac_"+k+"_"+f[0];
       if(f[2]==="sel"){var o=f[3],has=v&&!o[v];return '<label>'+f[1]+'<select id="'+idn+'"><option value="">—</option>'+Object.keys(o).map(function(x){return '<option value="'+esc(x)+'"'+(v===x?" selected":"")+'>'+esc(o[x])+'</option>'}).join("")+(has?'<option selected value="'+esc(v)+'">'+esc(v)+'</option>':'')+'</select></label>'}
-      return flIn(idn,f[1]+(f[3]===1?" *":""),v,f[2]==="date"?"date":f[2]==="num"?"number":"text",f[2]==="wide"?{wide:1}:null)}).join("")+
+      return flIn(idn,f[1]+(f[3]===1?" *":""),v,f[2]==="date"||f[2]==="exp"?"date":f[2]==="num"?"number":"text",f[2]==="wide"?{wide:1}:null)}).join("")+
     '<div><button class="btn pri" data-acsave="'+k+'">حفظ</button></div></div>'+flMsg("ac"+k)+'</section>'}
 function acFilter(k,rows){var q=(AC.q[k+"q"]||"").toLowerCase(),s=AC.q[k+"s"]||"",c=AC.q[k+"c"]||"",v=AC.q[k+"v"]||"";
   return rows.filter(function(r){if(s&&(s==="__none"?r.status:r.status!==s))return false;if(c&&(r.city||"")!==c)return false;if(v&&(r.vehicle||"")!==v)return false;
-    return !q||[r.owner_name,r.owner_iqama,r.jahez_id,r.worker_name,r.worker_phone,r.phone,r.worker_iqama,r.notes].join(" ").toLowerCase().indexOf(q)>=0})}
+    return !q||(FL_DS[k]?Object.keys(r).map(function(x){return r[x]}):[r.owner_name,r.owner_iqama,r.jahez_id,r.worker_name,r.worker_phone,r.phone,r.worker_iqama,r.notes]).join(" ").toLowerCase().indexOf(q)>=0})}
 function acSel(id,lab,opts,sel){return '<select id="'+id+'" aria-label="'+lab+'"><option value="">'+lab+': الكل</option>'+opts.map(function(o){return '<option value="'+esc(o[0])+'"'+(sel===o[0]?" selected":"")+'>'+esc(o[1])+'</option>'}).join("")+'</select>'}
 function acCount(rows){var c={};rows.forEach(function(r){var s=r.status||"بدون حالة";c[s]=(c[s]||0)+1});return c}
 function acTiles(rows,extra){var c=acCount(rows);return '<div class="sttiles fl"><div><b class="num">'+rows.length+'</b>إجمالي الحسابات</div>'+Object.keys(c).sort(function(a,b){return c[b]-c[a]}).map(function(s){return '<div><b class="num">'+c[s]+'</b>'+esc(s)+'</div>'}).join("")+(extra||"")+'</div>'}
 function acTable(k,rows,cols){var F=AC_F[k].filter(function(f){return cols.indexOf(f[0])>=0}).sort(function(a,b){return cols.indexOf(a[0])-cols.indexOf(b[0])});
   return '<div class="tbl"><table><thead><tr><th>م</th>'+F.map(function(f){return '<th>'+f[1]+'</th>'}).join("")+'<th></th></tr></thead><tbody>'+
-    (rows.map(function(r,i){return '<tr><td class="num">'+(i+1)+'</td>'+F.map(function(f){return '<td'+(f[0]==="notes"||f[0]==="block_reason"?' style="white-space:normal;min-width:140px"':'')+'>'+acCell(k,f,r[f[0]])+'</td>'}).join("")+
-      '<td style="white-space:nowrap"><button class="btn sm" data-acedit="'+k+':'+r.id+'">تعديل</button> <button class="btn sm" data-acdel="'+k+':'+r.id+'" style="color:var(--bad)">حذف</button></td></tr>'}).join("")||'<tr><td class="empty" colspan="'+(F.length+2)+'">لا توجد حسابات مطابقة.</td></tr>')+'</tbody></table></div>'}
+    (rows.map(function(r,i){return '<tr><td class="num">'+(i+1)+'</td>'+F.map(function(f){return '<td'+(f[2]==="wide"||f[0]==="block_reason"||f[2]==="liab"?' style="white-space:normal;min-width:140px"':'')+'>'+acCell(k,f,r[f[0]])+'</td>'}).join("")+
+      '<td style="white-space:nowrap"><button class="btn sm" data-acedit="'+k+':'+r.id+'">تعديل</button> <button class="btn sm" data-acdel="'+k+':'+r.id+'" style="color:var(--bad)">حذف</button></td></tr>'}).join("")||'<tr><td class="empty" colspan="'+(F.length+2)+'">'+(FL_DS[k]?"لا توجد سجلات. استورد ملف الأسطول من «لوحة الأسطول» أو اضغط «+ إضافة».":"لا توجد حسابات مطابقة.")+'</td></tr>')+'</tbody></table></div>'}
 function acImportBox(k,hint){return '<label class="btn">'+(k==="jz"?"استيراد ملف جاهز (Excel)":"استيراد ملف ذا شيفز (Excel)")+'<input type="file" id="acFile_'+k+'" accept=".xlsx,.xls" hidden></label><span class="hint" style="margin:0">'+hint+'</span>'}
 function vJahez(){var k="jz";if(!AC[k].loaded){acLoad(k);return '<section class="panel"><p class="hint" style="margin:0">جارٍ تحميل حسابات جاهز…</p></section>'}
   var all=AC[k].rows,rows=acFilter(k,all),cities={},sts={};all.forEach(function(r){if(r.city)cities[r.city]=1;if(r.status)sts[r.status]=1});
@@ -2336,20 +2306,27 @@ function vChefs(){var k="ch";if(!AC[k].loaded){acLoad(k);return '<section class=
    '<div class="fltools"><input id="acQ_chq" placeholder="بحث بالاسم أو الإقامة أو الجوال…" value="'+esc(AC.q.chq||"")+'">'+acSel("acQ_chs","الحالة",Object.keys(sts).sort().map(function(s){return [s,s]}),AC.q.chs||"")+'<span class="chip">المعروض: <b class="num">'+rows.length+'</b></span></div>'+
    acTable(k,rows,["owner_name","owner_iqama","status","block_reason","worker_name","worker_iqama","phone","stc_pay","urpay","iban","bank","holder","orders","start_on","stop_on","notes"])+
    '<div class="row" style="margin-top:12px;align-items:center">'+acImportBox(k,"كل ورقة باسم شهر (أغسطس، سبتمبر…) تستبدل حسابات ذلك الشهر فقط. عمود الباسورد لا يُحفظ.")+'</div>'+flMsg("acimp"+k)+'</section>'}
-function acRowFromForm(k){var o={};AC_F[k].forEach(function(f){var id="ac_"+k+"_"+f[0];o[f[0]]=f[2]==="num"?flNum(id):flStr(id)});if(!o.owner_name)return "اكتب اسم صاحب الحساب.";
+function acRowFromForm(k){var o={};AC_F[k].forEach(function(f){var id="ac_"+k+"_"+f[0];o[f[0]]=f[2]==="num"?flNum(id):flStr(id)});
+  var req=AC_F[k].filter(function(f){return f[3]===1})[0];if(req&&!o[req[0]])return "اكتب "+req[1]+".";
+  if(FL_DS[k]){["year","km","oil_odo","oil_next","gear_odo","gear_next"].forEach(function(x){if(o[x]!=null)o[x]=Math.round(o[x])});
+    if("liability_text" in o&&k!=="fi"){var lp=flLiabParse(o.liability_text);o.liability=lp.p;if(k==="fa")o.at_fault=lp.w}
+    if(k==="fv"&&!o.vtype)o.vtype=AC.q.fv_typ||"car";if(k==="fa"&&!o.category)o.category=AC.q.fa_cat||"bike";return o}
   if(k==="ch"&&!AC.edit[k])o.month=AC.q.chm||stToday().slice(0,7);o.updated_at=new Date().toISOString();return o}
 function acSave(k){var o=acRowFromForm(k);if(typeof o==="string")return flSetMsg("ac"+k,o,true);var id=AC.edit[k];flSetMsg("ac"+k,"جارٍ الحفظ…");
   (id?sb.from(AC[k].t).update(o).eq("id",id).select():sb.from(AC[k].t).insert(o).select()).then(function(r){if(r.error)return flSetMsg("ac"+k,"تعذّر الحفظ: "+r.error.message,true);
-    var row=r.data[0];if(id)AC[k].rows=AC[k].rows.map(function(x){return x.id===id?row:x});else AC[k].rows.push(row);AC.edit[k]=null;AC.add[k]=false;FL.msg["acimp"+k]={t:id?"تم حفظ التعديل.":"تمت إضافة الحساب.",bad:false};render()})}
-function acDel(k,id){var r=AC[k].rows.filter(function(x){return x.id===id})[0];if(!confirm("حذف حساب "+((r&&r.owner_name)||"")+" نهائياً؟"))return;
-  sb.from(AC[k].t).delete().eq("id",id).then(function(x){if(x.error)return flSetMsg("acimp"+k,"تعذّر الحذف: "+x.error.message,true);AC[k].rows=AC[k].rows.filter(function(y){return y.id!==id});FL.msg["acimp"+k]={t:"تم الحذف.",bad:false};render()})}
+    var row=r.data[0];if(id)AC[k].rows=AC[k].rows.map(function(x){return String(x.id)===String(id)?row:x});else AC[k].rows.push(row);AC.edit[k]=null;AC.add[k]=false;FL.msg["acimp"+k]={t:id?"تم حفظ التعديل.":(FL_DS[k]?"تمت الإضافة.":"تمت إضافة الحساب."),bad:false};render()})}
+function acDel(k,id){var r=AC[k].rows.filter(function(x){return String(x.id)===String(id)})[0];if(!confirm((FL_DS[k]?"حذف السجل ":"حذف حساب ")+((r&&(r.owner_name||r.plate||r.rider_name||r.report_no))||"")+" نهائياً؟"))return;
+  sb.from(AC[k].t).delete().eq("id",id).then(function(x){if(x.error)return flSetMsg("acimp"+k,"تعذّر الحذف: "+x.error.message,true);AC[k].rows=AC[k].rows.filter(function(y){return String(y.id)!==String(id)});FL.msg["acimp"+k]={t:"تم الحذف.",bad:false};render()})}
 function chCopy(from){var to=AC.q.chm,src=AC.ch.rows.filter(function(r){return r.month===from});if(!confirm("نسخ "+src.length+" حساب من "+from+" إلى "+to+"؟ (بدون عدد الطلبات وتاريخ التوقف)"))return;
   var rows=src.map(function(r){var o={};AC_F.ch.forEach(function(f){o[f[0]]=r[f[0]]});o.orders=null;o.stop_on=null;o.month=to;return o});
   sb.from("chefs_accounts").insert(rows).select().then(function(x){if(x.error)return flSetMsg("acimpch","تعذّر النسخ: "+x.error.message,true);AC.ch.rows=AC.ch.rows.concat(x.data);FL.msg.acimpch={t:"تم نسخ "+x.data.length+" حساب.",bad:false};render()})}
 /* ---------- Excel import ---------- */
 function acS(v){if(v==null)return null;var s=String(v).replace(/\s+/g," ").trim();if(/^\d+\.0+$/.test(s))s=s.replace(/\.0+$/,"");return s||null}
 function acPh(v){var s=acS(v);if(s&&/^\d{9}$/.test(s))s="0"+s;return s}
-function acDt(v){if(typeof v==="number"&&v>20000&&v<80000)return new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5).toISOString().slice(0,10);var s=acS(v);return s&&/^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):null}
+function acDt(v){if(typeof v==="number"&&v>20000&&v<80000)return new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5).toISOString().slice(0,10);var s=acS(v);if(s&&/^14\d\d[-/]\d{1,2}[-/]\d{1,2}/.test(s)){var h=s.split(/[-/]/);return acHijri(+h[0],+h[1],parseInt(h[2]))}return s&&/^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):null}
+/* Hijri (Umm al-Qura) date text such as 1448-02-26 → Gregorian ISO */
+function acHijri(y,m,d){try{var f=new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn",{year:"numeric",month:"numeric",day:"numeric",timeZone:"UTC"}),est=Date.UTC(622,6,16)+((y-1)*354.367+(m-1)*29.53+d-1)*864e5;
+  for(var k=-45;k<=45;k++){var t=new Date(est+k*864e5),o={};f.formatToParts(t).forEach(function(x){o[x.type]=x.value});if(parseInt(o.year)===y&&+o.month===m&&+o.day===d)return t.toISOString().slice(0,10)}}catch(x){}return null}
 function acHead(rows){for(var i=0;i<Math.min(rows.length,6);i++){var h=rows[i].map(function(x){return String(x||"").trim()});if(h.some(function(x){return /الاسم|الأســـــم|اسم مالك/.test(x)}))return i}return 0}
 function acCol(h,re){for(var i=0;i<h.length;i++)if(re.test(String(h[i]||"").replace(/\s+/g," ").trim()))return i;return -1}
 function acSheets(X,wb){var o={};wb.SheetNames.forEach(function(n){o[n.trim()]=X.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:""})});return o}
@@ -2379,7 +2356,7 @@ function acImport(k,file){flSetMsg("acimp"+k,"جارٍ قراءة الملف…"
 document.addEventListener("change",function(e){var t=e.target;if(!t||!t.id)return;
   if(t.id==="acFile_jz"||t.id==="acFile_ch"){var f=t.files&&t.files[0];if(f)acImport(t.id.slice(7),f);t.value="";return}
   if(/^acQ_(jz[scv]|chs|chm)$/.test(t.id)){AC.q[t.id.slice(4)]=t.value;render()}});
-document.addEventListener("input",function(e){var t=e.target;if(t&&(t.id==="acQ_jzq"||t.id==="acQ_chq")){AC.q[t.id.slice(4)]=t.value;render()}});
+document.addEventListener("input",function(e){var t=e.target;if(t&&/^acQ_[a-z]+q$/.test(t.id)){var id=t.id,pos=t.selectionStart;AC.q[id.slice(4)]=t.value;render();var n=document.getElementById(id);if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(x){}}}});
 document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-acsave],[data-acedit],[data-acdel],[data-acadd],[data-accancel],[data-chcopy]");if(!t)return;var d=t.dataset;
   if(d.acsave)return acSave(d.acsave);if(d.acadd){AC.add[d.acadd]=true;AC.edit[d.acadd]=null;FL.msg["ac"+d.acadd]=null;render();window.scrollTo(0,0);return}
   if(d.accancel){AC.add[d.accancel]=false;AC.edit[d.accancel]=null;render();return}if(d.chcopy)return chCopy(d.chcopy);
