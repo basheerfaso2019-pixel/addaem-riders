@@ -278,9 +278,13 @@ body{padding-bottom:34px}
 .side .sec i{font-style:normal;font-size:12px;transition:transform .15s}
 .side .sec[aria-expanded="false"] i{transform:rotate(90deg)}
 .side .secb[hidden]{display:none}
+.side button.sub{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--accent);padding:10px 22px 4px;font-weight:800;border-top:1px dashed var(--line);margin-top:4px}
+.side button.sub i{font-style:normal;font-size:11px;transition:transform .15s}.side button.sub[aria-expanded="false"] i{transform:rotate(90deg)}
+.side .grpb{display:flex;flex-direction:column;gap:2px}.side .grpb[hidden]{display:none}
+.side .secb>.sub:first-child{border-top:0;margin-top:0}
 .side .secb{display:flex;flex-direction:column;gap:2px}
 .side .sub{font-size:12px;color:var(--accent);padding:10px 22px 4px;font-weight:800;border-top:1px dashed var(--line);margin-top:4px}.side .secb>.sub:first-child{border-top:0;margin-top:0}
-@media (max-width:820px){.side .secb{flex-direction:row}.side .sec{margin:0;white-space:nowrap}.side .sub{display:none}}
+@media (max-width:820px){.side .secb{flex-direction:row}.side .sec{margin:0;white-space:nowrap}.side .sub{display:none}.side .grpb[hidden]{display:contents}}
 .flform{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
 .flform label{display:flex;flex-direction:column;gap:4px;font-size:13.5px}
 .flform select,.flform input,.flform textarea{width:100%;box-sizing:border-box}
@@ -2247,7 +2251,9 @@ side=function(){var h=_sideOps();if(!isAdmin)return h;
   var c=flSecs(),fl=view.indexOf("fl_")===0,oOpen=fl?c.ops===true:c.ops!==false,fOpen=fl?c.fleet!==false:c.fleet!==false;
   var mb=function(m){return '<button data-tab="'+m[0]+'" aria-current="'+(view===m[0])+'">'+m[1]+'<small>'+m[2]+'</small></button>'};
   var sec=function(k,ar,en,open,body){return '<button class="sec" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+' <small>'+en+'</small><i>▾</i></button><div class="secb"'+(open?'':' hidden')+'>'+body+'</div>'};
-  ops='<div class="sub">مناديب هنقرستيشن</div>'+ops+'<div class="sub">مناديب جاهز</div>'+mb(["jz","حسابات جاهز","Jahez Accounts"])+'<div class="sub">مناديب ذا شيفز</div>'+mb(["ch","حسابات ذا شيفز","The Chefs Accounts"]);
+  /* fadhel 2026-12-10: each company group inside «قسم التشغيل» folds open/closed by its heading (keys g_hs/g_jz/g_ch in hs_sec) */
+  var grp=function(k,ar,here,body){var open=c[k]!==false;return '<button class="sub" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+'<i>▾</i></button><div class="grpb"'+(open?'':' hidden')+'>'+body+'</div>'};
+  ops=grp("g_hs","مناديب هنقرستيشن",!fl&&view!=="jz"&&view!=="ch",ops)+grp("g_jz","مناديب جاهز",view==="jz",mb(["jz","حسابات جاهز","Jahez Accounts"]))+grp("g_ch","مناديب ذا شيفز",view==="ch",mb(["ch","حسابات ذا شيفز","The Chefs Accounts"]));
   return h.slice(0,i)+sec("ops","قسم التشغيل","Operations",oOpen,ops)+sec("fleet","قسم الأسطول","Fleet",fOpen,FL_VIEWS.map(mb).join(""))+'<hr>'+(perm?perm[0]:"")+h.slice(out)};
 
 
