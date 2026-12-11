@@ -2318,13 +2318,13 @@ side=function(){var h=_sideOps();if(!isAdmin)return h;
   var sec=function(k,ar,en,open,body){return '<button class="sec" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+' <small>'+en+'</small><i>▾</i></button><div class="secb"'+(open?'':' hidden')+'>'+body+'</div>'};
   /* fadhel 2026-12-10: each company group inside «قسم التشغيل» folds open/closed by its heading (keys g_hs/g_jz/g_ch in hs_sec) */
   var grp=function(k,ar,here,body){var open=c[k]!==false;return '<button class="sub" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+'<i>▾</i></button><div class="grpb"'+(open?'':' hidden')+'>'+body+'</div>'};
-  ops=grp("g_hs","مناديب هنقرستيشن",!fl&&view!=="jz"&&view!=="ch",ops)+grp("g_jz","مناديب جاهز",view==="jz",mb(["jz","حسابات جاهز","Jahez Accounts"]))+grp("g_ch","مناديب ذا شيفز",view==="ch",mb(["ch","حسابات ذا شيفز","The Chefs Accounts"]));
+  ops=grp("g_hs","متابعة تطبيق هنقرستيشن",!fl&&view!=="jz"&&view!=="ch",ops)+grp("g_jz","متابعة تطبيق جاهز",view==="jz",mb(["jz","حسابات جاهز","Jahez Accounts"]))+grp("g_ch","متابعة تطبيق ذا شيفز",view==="ch",mb(["ch","حسابات ذا شيفز","The Chefs Accounts"]));
   return h.slice(0,i)+sec("ops","قسم التشغيل","Operations",oOpen,ops)+sec("fleet","قسم الأسطول","Fleet",fOpen,FL_VIEWS.map(mb).join(""))+sec("hr","قسم الموارد البشرية","Human Resources",c.hr!==false,HR_VIEWS.map(mb).join(""))+'<hr>'+(perm?perm[0]:"")+h.slice(out)};
 
 
 /* ===== مناديب جاهز / مناديب ذا شيفز (fadhel 2026-12-10): account registers inside «قسم التشغيل». Admin only. ===== */
 var AC={jz:{t:"jahez_accounts",rows:[],loaded:false},ch:{t:"chefs_accounts",rows:[],loaded:false},edit:{},add:{},msg:{},q:{},busy:false};
-TITLES.jz="مناديب جاهز";TITLES.ch="مناديب ذا شيفز";
+TITLES.jz="متابعة تطبيق جاهز";TITLES.ch="متابعة تطبيق ذا شيفز";
 var AC_F={
  jz:[["owner_name","اسم مالك الحساب","text",1],["owner_iqama","رقم إقامة المالك"],["jahez_id","رقم ID جاهز"],["vehicle","نوع المركبة","sel",{car:"سيارة",bike:"دراجة نارية"}],["status","الحالة","sel",{"شغال":"شغال","متاح للعمل":"متاح للعمل","محظورة":"محظورة"}],
    ["worker_name","الشغال على الحساب (المستأجر)"],["worker_phone","جوال الشغال"],["handed_on","تاريخ التسليم","date"],["city","المدينة"],["notes","ملاحظات","wide"]],
