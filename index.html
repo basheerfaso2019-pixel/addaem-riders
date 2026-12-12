@@ -384,7 +384,7 @@ function side(){
   return '<nav class="side">'+co+items.filter(function(m){return !m[3]}).map(mb).join("")+extra+'</nav>';
 }
 TITLES.perm="الصلاحيات";TITLES.sheet="شيت الأداء اليومي";TITLES.cards="بطاقات المناديب";TITLES.hire="طلب توظيف مندوب";TITLES.watch="متابعة المناديب";
-function bar(){var ld=lastDay();return '<div class="coband"><img class="colog" src="logo.png" alt="DM"><span class="coname">'+esc(data.company||"شركة التشغيل")+'</span><span class="coby">تصميم المهندس / <b>فاضل العميسي</b></span>'+((typeof view==="string"&&(view.indexOf("fl_")===0||view.indexOf("hr_")===0||view.indexOf("acc_")===0||view==="hire"||view==="jz"||view==="ch"))?"":'<span class="cosub">بوابة أداء مناديب هنقرستيشن</span>')+'</div><header class="bar"><h1>'+esc((isAdmin||staff)?TITLES[view]:"بوابة المندوب")+'</h1><span class="chip">آخر يوم متاح: '+(ld?dl(ld):"—")+'</span>'+(roleName()?'<span class="chip">'+esc(roleName())+'</span>':"")+'<button class="chip langbtn noi18n" id="langBtn" type="button">'+(LANG==="en"?"العربية":"English")+'</button></header>'}
+function bar(){var ld=lastDay();return '<div class="coband"><img class="colog" src="logo.png" alt="DM"><span class="coname">'+esc(data.company||"شركة التشغيل")+'</span><span class="coby">تصميم المهندس / <b>فاضل العميسي</b></span>'+((typeof view==="string"&&(view.indexOf("fl_")===0||view.indexOf("hr_")===0||view.indexOf("acc_")===0||view==="hire"||view==="salary"||view==="jz"||view==="ch"))?"":'<span class="cosub">بوابة أداء مناديب هنقرستيشن</span>')+'</div><header class="bar"><h1>'+esc((isAdmin||staff)?TITLES[view]:"بوابة المندوب")+'</h1><span class="chip">آخر يوم متاح: '+(ld?dl(ld):"—")+'</span>'+(roleName()?'<span class="chip">'+esc(roleName())+'</span>':"")+'<button class="chip langbtn noi18n" id="langBtn" type="button">'+(LANG==="en"?"العربية":"English")+'</button></header>'}
 function sampleNote(){return false?'<div class="note">هذه بيانات تجريبية للعرض فقط. ارفع ملف هنقرستيشن من «رفع البيانات» لتظهر بياناتك الحقيقية.</div>':""}
 
 /* first name and family name: "مازن صالح مسعد ناصر الطلقي" -> "مازن الطلقي" */
@@ -2248,7 +2248,7 @@ document.addEventListener("click",function(e){var t=e.target.closest&&e.target.c
 var HR_VIEWS=[["hr_home","لوحة الموارد البشرية","HR Dashboard"],["hr_emp","قاعدة بيانات المناديب","Riders Database"],["hr_left","المناديب المفصولين","Terminated Riders"],["hr_gosi","موظفين التأمينات","GOSI Employees"]];
 HR_VIEWS.forEach(function(x){TITLES[x[0]]=x[1]});
 /* «قسم الحسابات» (fadhel 2026-12-12): admin-only section, content to be decided */
-var ACC_VIEWS=[["acc_home","لوحة الحسابات","Accounts Dashboard"]];
+var ACC_VIEWS=[];
 ACC_VIEWS.forEach(function(x){TITLES[x[0]]=x[1]});
 function vAcc(){return '<section class="panel"><div class="stmthead"><h2>قسم الحسابات</h2></div><p class="hint" style="margin:0">هذا القسم جاهز، وستُضاف صفحاته ومحتواه هنا.</p></section>'}
 FL_DS.hs={t:"hr_staff",ord:"name",f:[["name","الاسم","text",1],["section","القائمة","sel",{active:"على رأس العمل",left:"مفصول"}],["iqama","رقم الإقامة"],["iqama_until","انتهاء الإقامة","exp"],["iqama_until_h","انتهاء الإقامة (هجري)"],["med_until","انتهاء التأمين الطبي","exp"],["med_text","حالة التأمين الطبي"],
@@ -2320,13 +2320,15 @@ side=function(){var h=_sideOps();if(!isAdmin)return h;
   var ops=h.slice(i,out);if(perm)ops=ops.replace(perm[0],"");
   /* fadhel 2026-12-11: «طلب توظيف مندوب» moved from قسم التشغيل to قسم الموارد البشرية */
   var hire=ops.match(/<button data-tab="hire"[^]*?<\/button>/);if(hire)ops=ops.replace(hire[0],"");
-  var c=flSecs(),fl=view.indexOf("fl_")===0||view.indexOf("hr_")===0||view.indexOf("acc_")===0||view==="hire",oOpen=fl?c.ops===true:c.ops!==false,fOpen=fl?c.fleet!==false:c.fleet!==false;
+  /* fadhel 2026-12-12: «تفاصيل الراتب» moved to قسم الحسابات */
+  var sal=ops.match(/<button data-tab="salary"[^]*?<\/button>/);if(sal)ops=ops.replace(sal[0],"");
+  var c=flSecs(),fl=view.indexOf("fl_")===0||view.indexOf("hr_")===0||view.indexOf("acc_")===0||view==="hire"||view==="salary",oOpen=fl?c.ops===true:c.ops!==false,fOpen=fl?c.fleet!==false:c.fleet!==false;
   var mb=function(m){return '<button data-tab="'+m[0]+'" aria-current="'+(view===m[0])+'">'+m[1]+'<small>'+m[2]+'</small></button>'};
   var sec=function(k,ar,en,open,body){return '<button class="sec" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+' <small>'+en+'</small><i>▾</i></button><div class="secb"'+(open?'':' hidden')+'>'+body+'</div>'};
   /* fadhel 2026-12-10: each company group inside «قسم التشغيل» folds open/closed by its heading (keys g_hs/g_jz/g_ch in hs_sec) */
   var grp=function(k,ar,here,body){var open=c[k]!==false;return '<button class="sub" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+'<i>▾</i></button><div class="grpb"'+(open?'':' hidden')+'>'+body+'</div>'};
   ops=grp("g_hs","متابعة تطبيق هنقرستيشن",!fl&&view!=="jz"&&view!=="ch",ops)+grp("g_jz","متابعة تطبيق جاهز",view==="jz",mb(["jz","حسابات جاهز","Jahez Accounts"]))+grp("g_ch","متابعة تطبيق ذا شيفز",view==="ch",mb(["ch","حسابات ذا شيفز","The Chefs Accounts"]));
-  return h.slice(0,i)+sec("ops","قسم التشغيل","Operations",oOpen,ops)+sec("fleet","قسم الأسطول","Fleet",fOpen,FL_VIEWS.map(mb).join(""))+sec("hr","قسم الموارد البشرية","Human Resources",c.hr!==false,HR_VIEWS.map(mb).join("")+(hire?hire[0]:""))+sec("acc","قسم الحسابات","Accounts",c.acc!==false,ACC_VIEWS.map(mb).join(""))+'<hr>'+(perm?perm[0]:"")+h.slice(out)};
+  return h.slice(0,i)+sec("ops","قسم التشغيل","Operations",oOpen,ops)+sec("fleet","قسم الأسطول","Fleet",fOpen,FL_VIEWS.map(mb).join(""))+sec("hr","قسم الموارد البشرية","Human Resources",c.hr!==false,HR_VIEWS.map(mb).join("")+(hire?hire[0]:""))+sec("acc","قسم الحسابات","Accounts",c.acc!==false,(sal?sal[0]:"")+ACC_VIEWS.map(mb).join(""))+'<hr>'+(perm?perm[0]:"")+h.slice(out)};
 
 
 /* ===== مناديب جاهز / مناديب ذا شيفز (fadhel 2026-12-10): account registers inside «قسم التشغيل». Admin only. ===== */
