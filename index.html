@@ -2363,17 +2363,31 @@ function acTable(k,rows,cols){var F=AC_F[k].filter(function(f){return cols.index
   return '<div class="tbl"><table><thead><tr><th>م</th>'+F.map(function(f){return '<th>'+f[1]+'</th>'}).join("")+'<th></th></tr></thead><tbody>'+
     (rows.map(function(r,i){return '<tr><td class="num">'+(i+1)+'</td>'+F.map(function(f){return '<td'+(f[2]==="wide"||f[0]==="block_reason"||f[2]==="liab"?' style="white-space:normal;min-width:140px"':'')+'>'+acCell(k,f,r[f[0]],r)+'</td>'}).join("")+
       '<td style="white-space:nowrap"><button class="btn sm" data-acedit="'+k+':'+r.id+'">تعديل</button> <button class="btn sm" data-acdel="'+k+':'+r.id+'" style="color:var(--bad)">حذف</button></td></tr>'}).join("")||'<tr><td class="empty" colspan="'+(F.length+2)+'">'+(FL_DS[k]?(k[0]==="h"?"لا توجد سجلات. استورد الملف من «لوحة الموارد البشرية» أو اضغط «+ إضافة».":"لا توجد سجلات. استورد ملف الأسطول من «لوحة الأسطول» أو اضغط «+ إضافة»."):"لا توجد حسابات مطابقة.")+'</td></tr>')+'</tbody></table></div>'}
+/* fadhel 2026-12-12: Excel import + export buttons at the top of جاهز / ذا شيفز */
+var AC_COLS={jz:["owner_name","owner_iqama","jahez_id","vehicle","status","worker_name","worker_phone","handed_on","city","notes"],ch:["owner_name","owner_iqama","status","block_reason","worker_name","worker_iqama","phone","stc_pay","urpay","iban","bank","holder","orders","start_on","stop_on","notes"]};
+function acXlsBtns(k){return '<label class="btn">⬆ استيراد Excel<input type="file" id="acFile_'+k+'" accept=".xlsx,.xls" hidden></label><button class="btn" data-acexp="'+k+'">⬇ تصدير Excel</button>'}
+function acExport(k){var all=k==="ch"?AC.ch.rows.filter(function(r){return r.month===AC.q.chm}):AC[k].rows,rows=acFilter(k,all);
+  if(!rows.length)return flSetMsg("acimp"+k,"لا توجد بيانات للتصدير.",true);
+  var F={};AC_F[k].forEach(function(f){F[f[0]]=f});
+  var head=AC_COLS[k].map(function(c){return F[c]?F[c][1]:c});
+  var body=rows.map(function(r){return AC_COLS[k].map(function(c){var v=r[c],f=F[c];if(v==null||v==="")return "";if(c==="vehicle")return {car:"سيارة",bike:"دراجة نارية"}[v]||v;if(f&&f[2]==="sel")return f[3][v]||v;if(f&&f[2]==="num")return +v;return String(v)})});
+  var name=(k==="jz"?"حسابات جاهز":"حسابات ذا شيفز - "+(monTxt?monTxt(AC.q.chm):AC.q.chm))+".xlsx";
+  loadXLSX().then(function(X){var ws=X.utils.aoa_to_sheet([head].concat(body));ws["!cols"]=head.map(function(){return {wch:18}});
+    var wb=X.utils.book_new();wb.Workbook={Views:[{RTL:true}]};X.utils.book_append_sheet(wb,ws,k==="jz"?"جاهز":"ذا شيفز");X.writeFile(wb,name)})
+  .catch(function(e){flSetMsg("acimp"+k,"تعذّر التصدير: "+((e&&e.message)||e),true)})}
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-acexp]");if(t)acExport(t.dataset.acexp)});
+function acImportHint(hint){return '<span class="hint" style="margin:0">'+hint+'</span>'}
 function acImportBox(k,hint){return '<label class="btn">'+(k==="jz"?"استيراد ملف جاهز (Excel)":"استيراد ملف ذا شيفز (Excel)")+'<input type="file" id="acFile_'+k+'" accept=".xlsx,.xls" hidden></label><span class="hint" style="margin:0">'+hint+'</span>'}
 function vJahez(){var k="jz";if(!AC[k].loaded){acLoad(k);return '<section class="panel"><p class="hint" style="margin:0">جارٍ تحميل حسابات جاهز…</p></section>'}
   var all=AC[k].rows,rows=acFilter(k,all),cities={},sts={};all.forEach(function(r){if(r.city)cities[r.city]=1;if(r.status)sts[r.status]=1});
   var noid=all.filter(function(r){return !r.jahez_id}).length;
   return (AC[k].err?'<div class="note">تعذّر التحميل: '+esc(AC[k].err)+'</div>':'')+acForm(k)+
-   '<section class="panel"><div class="stmthead"><h2>حسابات جاهز</h2><div class="stmttools"><button class="btn pri" data-acadd="jz">+ إضافة حساب</button></div></div>'+acTiles(all,'<div><b class="num">'+noid+'</b>بدون رقم ID</div>')+
+   '<section class="panel"><div class="stmthead"><h2>حسابات جاهز</h2><div class="stmttools">'+acXlsBtns("jz")+'<button class="btn pri" data-acadd="jz">+ إضافة حساب</button></div></div>'+acTiles(all,'<div><b class="num">'+noid+'</b>بدون رقم ID</div>')+
    '<div class="fltools"><input id="acQ_jzq" placeholder="بحث بالاسم أو الإقامة أو ID أو الجوال…" value="'+esc(AC.q.jzq||"")+'">'+
    acSel("acQ_jzs","الحالة",Object.keys(sts).sort().map(function(s){return [s,s]}).concat([["__none","بدون حالة"]]),AC.q.jzs||"")+acSel("acQ_jzc","المدينة",Object.keys(cities).sort().map(function(s){return [s,s]}),AC.q.jzc||"")+acSel("acQ_jzv","المركبة",[["car","سيارة"],["bike","دراجة نارية"]],AC.q.jzv||"")+
    '<span class="chip">المعروض: <b class="num">'+rows.length+'</b></span></div>'+
-   acTable(k,rows,["owner_name","owner_iqama","jahez_id","vehicle","status","worker_name","worker_phone","handed_on","city","notes"])+
-   '<div class="row" style="margin-top:12px;align-items:center">'+acImportBox(k,"الاستيراد يستبدل كل حسابات جاهز الحالية بما في الملف.")+'</div>'+flMsg("acimp"+k)+'</section>'}
+   acTable(k,rows,AC_COLS.jz)+
+   '<div class="row" style="margin-top:12px;align-items:center">'+acImportHint("الاستيراد يستبدل كل حسابات جاهز الحالية بما في الملف. التصدير ينزّل الحسابات المعروضة حسب البحث والفلاتر.")+'</div>'+flMsg("acimp"+k)+'</section>'}
 function chMonths(){var m={},t=stToday().slice(0,7);m[t]=1;AC.ch.rows.forEach(function(r){m[r.month]=1});return Object.keys(m).sort().reverse()}
 function vChefs(){var k="ch";if(!AC[k].loaded){acLoad(k);return '<section class="panel"><p class="hint" style="margin:0">جارٍ تحميل حسابات ذا شيفز…</p></section>'}
   var ms=chMonths(),m=AC.q.chm&&ms.indexOf(AC.q.chm)>=0?AC.q.chm:(ms.filter(function(x){return AC.ch.rows.some(function(r){return r.month===x})})[0]||ms[0]);AC.q.chm=m;
@@ -2381,11 +2395,11 @@ function vChefs(){var k="ch";if(!AC[k].loaded){acLoad(k);return '<section class=
   var prev=ms.filter(function(x){return x<m&&AC.ch.rows.some(function(r){return r.month===x})})[0];
   var ord=all.reduce(function(s,r){return s+(+r.orders||0)},0);
   return (AC[k].err?'<div class="note">تعذّر التحميل: '+esc(AC[k].err)+'</div>':'')+acForm(k)+
-   '<section class="panel"><div class="stmthead"><h2>حسابات ذا شيفز · '+esc(monTxt?monTxt(m):m)+'</h2><div class="stmttools"><select id="acQ_chm" aria-label="الشهر">'+ms.map(function(x){return '<option value="'+x+'"'+(x===m?" selected":"")+'>'+esc(monTxt?monTxt(x):x)+'</option>'}).join("")+'</select><button class="btn pri" data-acadd="ch">+ إضافة حساب</button>'+
+   '<section class="panel"><div class="stmthead"><h2>حسابات ذا شيفز · '+esc(monTxt?monTxt(m):m)+'</h2><div class="stmttools"><select id="acQ_chm" aria-label="الشهر">'+ms.map(function(x){return '<option value="'+x+'"'+(x===m?" selected":"")+'>'+esc(monTxt?monTxt(x):x)+'</option>'}).join("")+'</select>'+acXlsBtns("ch")+'<button class="btn pri" data-acadd="ch">+ إضافة حساب</button>'+
    (!all.length&&prev?'<button class="btn" data-chcopy="'+prev+'">نسخ حسابات '+esc(monTxt?monTxt(prev):prev)+'</button>':'')+'</div></div>'+acTiles(all,ord?'<div><b class="num">'+fmt(ord)+'</b>طلبات الشهر</div>':'')+
    '<div class="fltools"><input id="acQ_chq" placeholder="بحث بالاسم أو الإقامة أو الجوال…" value="'+esc(AC.q.chq||"")+'">'+acSel("acQ_chs","الحالة",Object.keys(sts).sort().map(function(s){return [s,s]}),AC.q.chs||"")+'<span class="chip">المعروض: <b class="num">'+rows.length+'</b></span></div>'+
-   acTable(k,rows,["owner_name","owner_iqama","status","block_reason","worker_name","worker_iqama","phone","stc_pay","urpay","iban","bank","holder","orders","start_on","stop_on","notes"])+
-   '<div class="row" style="margin-top:12px;align-items:center">'+acImportBox(k,"كل ورقة باسم شهر (أغسطس، سبتمبر…) تستبدل حسابات ذلك الشهر فقط. عمود الباسورد لا يُحفظ.")+'</div>'+flMsg("acimp"+k)+'</section>'}
+   acTable(k,rows,AC_COLS.ch)+
+   '<div class="row" style="margin-top:12px;align-items:center">'+acImportHint("الاستيراد: كل ورقة باسم شهر (أغسطس، سبتمبر…) تستبدل حسابات ذلك الشهر فقط، وعمود الباسورد لا يُحفظ. التصدير ينزّل حسابات الشهر المعروض حسب البحث والفلاتر.")+'</div>'+flMsg("acimp"+k)+'</section>'}
 function acRowFromForm(k){var o={};AC_F[k].forEach(function(f){var id="ac_"+k+"_"+f[0];o[f[0]]=f[2]==="num"?flNum(id):flStr(id)});
   var req=AC_F[k].filter(function(f){return f[3]===1})[0];if(req&&!o[req[0]])return "اكتب "+req[1]+".";
   if(FL_DS[k]){["year","km","oil_odo","oil_next","gear_odo","gear_next"].forEach(function(x){if(o[x]!=null)o[x]=Math.round(o[x])});
