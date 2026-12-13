@@ -311,10 +311,11 @@ var RIDER_ONLY=location.hash==="#rider";
 window.addEventListener("hashchange",function(){location.reload()});
 
 /* record layout per rider per day */
-var CI=0,CO=1,SH=2,PL=3,AC=4,BR=5,AR=6,CR=7,NS=8,NT=9,CP=10,AD=11,ST=12,DI=13,QS=14,DP=15,ATT=16,LH=17,CA=18,DE=19;
+/* actual-hours slot renamed AC->AHR 2026-12-13: "var AC" of the account registers overwrote it */
+var CI=0,CO=1,SH=2,PL=3,AHR=4,BR=5,AR=6,CR=7,NS=8,NT=9,CP=10,AD=11,ST=12,DI=13,QS=14,DP=15,ATT=16,LH=17,CA=18,DE=19;
 /* database column for each record slot */
 var BT=21;
-var DBCOL={city:CI,contract:CO,shifts:SH,planned_hours:PL,actual_hours:AC,break_hours:BR,acceptance_rate:AR,contact_rate:CR,no_shows:NS,notified:NT,completed:CP,accepted:AD,stacked:ST,distance_km:DI,payable_km:DP,attendance_rate:ATT,lost_hours:LH,cancelled:CA,declined:DE,batch:BT};
+var DBCOL={city:CI,contract:CO,shifts:SH,planned_hours:PL,actual_hours:AHR,break_hours:BR,acceptance_rate:AR,contact_rate:CR,no_shows:NS,notified:NT,completed:CP,accepted:AD,stacked:ST,distance_km:DI,payable_km:DP,attendance_rate:ATT,lost_hours:LH,cancelled:CA,declined:DE,batch:BT};
 var EC=20;
 var PERF_COLS=["city","contract","shifts","planned_hours","actual_hours","break_hours","acceptance_rate","contact_rate","no_shows","notified","completed","accepted","stacked","attendance_rate","lost_hours","cancelled","declined","batch"];
 
@@ -349,7 +350,7 @@ function recs(f){var out=[];days().forEach(function(d){if(d<f.from||d>f.to)retur
 /* sum a set of records the way the report does */
 function agg(list){var a={riders:0,sh:0,pl:0,ac:0,br:0,ns:0,nt:0,cp:0,ad:0,st:0,arW:0,arS:0,crW:0,crS:0,days:0},seen={},sd={};
   list.forEach(function(o){var x=o.x;if(!seen[o.id]){seen[o.id]=1;a.riders++}if(!sd[o.d]){sd[o.d]=1;a.days++}
-    a.sh+=+x[SH]||0;a.pl+=+x[PL]||0;a.ac+=+x[AC]||0;a.br+=+x[BR]||0;a.ns+=+x[NS]||0;a.nt+=+x[NT]||0;a.cp+=+x[CP]||0;a.ad+=+x[AD]||0;a.st+=+x[ST]||0;a.de=(a.de||0)+deX(x[DE]);a.di=(a.di||0)+(+x[DI]||0);
+    a.sh+=+x[SH]||0;a.pl+=+x[PL]||0;a.ac+=+x[AHR]||0;a.br+=+x[BR]||0;a.ns+=+x[NS]||0;a.nt+=+x[NT]||0;a.cp+=+x[CP]||0;a.ad+=+x[AD]||0;a.st+=+x[ST]||0;a.de=(a.de||0)+deX(x[DE]);a.di=(a.di||0)+(+x[DI]||0);
     if(x[AR]!=null){var w=+x[NT]||1;a.arW+=w;a.arS+=x[AR]*w}if(x[CR]!=null){var w2=+x[CP]||1;a.crW+=w2;a.crS+=x[CR]*w2}});
   a.ar=a.nt&&a.ad?a.ad/a.nt*100:(a.arW?a.arS/a.arW:null);a.cr=a.crW?a.crS/a.crW:null;return a}
 function hasCol(idx){return days().some(function(d){var r=data.days[d];for(var k in r)if(r[k][idx])return true;return false})}
@@ -908,7 +909,7 @@ function stState(s){var t=stToday();if(s.t==="ended")return {cls:"st-end",txt:"�
   return {cls:s.t==="leave"?"st-leave":"st-susp",txt:ST_T[s.t]+(s.u?" — باقي "+stDays(t,s.u)+" يوم":"")}}
 /* riders with a status (leave/susp/ended) who worked inside that status period (swa_block) */
 function stWorked(){var out=[];Object.keys(data.couriers).forEach(function(id){var c=data.couriers[id],st=c.st;if(!st)return;var L=[],o=0,h=0;
-  Object.keys(data.days).forEach(function(d){if(st.f&&d<st.f)return;if(st.u&&d>st.u)return;var x=data.days[d][id];if(!x)return;var cp=+x[CP]||0,ah=+x[AC]||0;if(cp>0||ah>0){L.push(d);o+=cp;h+=ah}});
+  Object.keys(data.days).forEach(function(d){if(st.f&&d<st.f)return;if(st.u&&d>st.u)return;var x=data.days[d][id];if(!x)return;var cp=+x[CP]||0,ah=+x[AHR]||0;if(cp>0||ah>0){L.push(d);o+=cp;h+=ah}});
   if(L.length){L.sort();out.push({id:id,st:st,ds:L,o:o,h:h,w:c.w?c.w.b:null,wd:c.w?c.w.d:null})}});
   return out.sort(function(a,b){var r={ended:0,susp:1,leave:2};return(r[a.st.t]-r[b.st.t])||(b.ds[b.ds.length-1]>a.ds[a.ds.length-1]?1:-1)})}
 function stTypeTxt(st){if(st.t==="ended")return "ترك العمل";if(st.t==="susp")return "موقوف";return /عمرة/.test(st.n)?"إجازة عمرة":/حادث|إصابة|مرض/.test(st.n)?"إجازة مرضية":"إجازة"}
@@ -1049,7 +1050,7 @@ var WA_DEF={sm:["w"],ks:["أ"],q:1,w:1,h:1,lp:0,tg:0,lo:0,lov:15,bt:0,bg:[],g:["
 function waSave(){WA_WAL=-Math.abs(+WA.wv||0);WA_HRS=+WA.hv||0;try{localStorage.setItem("hs_wa",JSON.stringify(WA))}catch(e){}setTimeout(render,0)}
 var WA_CATS=[["أ","فئة أ"],["ب","فئة ب"],["خ","فئة خ"],["الرياض","مناديب الرياض"],["","بدون فئة"]];
 function waCatTxt(){if(!WA.ks.length)return "كل المناديب";return WA_CATS.filter(function(x){return WA.ks.indexOf(x[0])>=0}).map(function(x){return x[1]}).join(" و ")}
-function waDays(){return Object.keys(data.days||{}).filter(function(d){var o=data.days[d];return Object.keys(o).some(function(id){return o[id][AC]!=null})}).sort().reverse()}
+function waDays(){return Object.keys(data.days||{}).filter(function(d){var o=data.days[d];return Object.keys(o).some(function(id){return o[id][AHR]!=null})}).sort().reverse()}
 function waQ(c,day){var q=c&&c.q;if(!q)return null;var ms=Object.keys(q).filter(function(m){return m<=day.slice(0,7)}).sort();return ms.length?{m:ms[ms.length-1],s:q[ms[ms.length-1]].s}:null}
 function waOff(c,day){var s=c&&c.st;if(!s||!s.t)return false;if(s.t==="ended")return !s.f||s.f<=day;if(s.t==="leave"||s.t==="susp")return (!s.f||s.f<=day)&&(!s.u||s.u>=day);return false}
 var WA_ST=[["w","العاملون فعلياً"],["an","إجازة سنوية"],["sk","إجازة مرضية"],["um","إجازة عمرة"],["en","ترك العمل"],["su","موقوف"]];
@@ -1077,13 +1078,13 @@ function waStDoc(day,R){var th='background:#20386b;color:#fff;font-weight:700;pa
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><colgroup>'+W.map(function(w){return '<col style="width:'+w+'%">'}).join("")+'</colgroup><thead><tr>'+H.map(function(h){return '<th style="'+th+'">'+h+'</th>'}).join("")+'</tr></thead><tbody>'+rows+'</tbody></table>'+
     '<div style="margin-top:14px;display:flex;justify-content:space-between;font-size:10.5px;color:#5b6386"><span>تاريخ التصدير '+new Date().toISOString().slice(0,10)+'</span><span>تصميم المهندس / فاضل العميسي</span></div></div>'}
 function waRows(day){if(waAbs())return waStRows(day);var out=[],o=data.days[day]||{},LP=WA.lp?waLow(day):{};
-  Object.keys(data.couriers||{}).forEach(function(id){if(WA.ks.length&&WA.ks.indexOf(catOf(id))<0)return;var c=data.couriers[id];if(waOff(c,day)){var sk=waStOf(c,day);if(sk==="en"||!(WA.h||WA.lo))return;var wy=[waStTxt(sk)+(c.st.u?" حتى "+c.st.u:"")],sn0=waNote(id,day);if(sn0)wy.push("ملاحظة الشيت - "+sn0);var x0=o[id];out.push({id:id,tg:[],bt:WA.bt?waBtOf(id,day):null,lp:null,cp:x0&&x0[CP]!=null?+x0[CP]:null,city:x0&&x0[CI]||"",q:waQ(c,day),w:c.w&&c.w.b!=null?+c.w.b:null,ac:x0&&x0[AC]!=null?+x0[AC]:null,pl:x0&&x0[PL]!=null?+x0[PL]:null,why:wy,off:1});return}
-    var x=o[id],ac=x&&x[AC]!=null?+x[AC]:null,pl=x&&x[PL]!=null?+x[PL]:null,cp=x&&x[CP]!=null?+x[CP]:null,q=waQ(c,day),w=c.w&&c.w.b!=null?+c.w.b:null,why=[];
+  Object.keys(data.couriers||{}).forEach(function(id){if(WA.ks.length&&WA.ks.indexOf(catOf(id))<0)return;var c=data.couriers[id];if(waOff(c,day)){var sk=waStOf(c,day);if(sk==="en"||!(WA.h||WA.lo))return;var wy=[waStTxt(sk)+(c.st.u?" حتى "+c.st.u:"")],sn0=waNote(id,day);if(sn0)wy.push("ملاحظة الشيت - "+sn0);var x0=o[id];out.push({id:id,tg:[],bt:WA.bt?waBtOf(id,day):null,lp:null,cp:x0&&x0[CP]!=null?+x0[CP]:null,city:x0&&x0[CI]||"",q:waQ(c,day),w:c.w&&c.w.b!=null?+c.w.b:null,ac:x0&&x0[AHR]!=null?+x0[AHR]:null,pl:x0&&x0[PL]!=null?+x0[PL]:null,why:wy,off:1});return}
+    var x=o[id],ac=x&&x[AHR]!=null?+x[AHR]:null,pl=x&&x[PL]!=null?+x[PL]:null,cp=x&&x[CP]!=null?+x[CP]:null,q=waQ(c,day),w=c.w&&c.w.b!=null?+c.w.b:null,why=[];
     if(WA.q&&q&&WA.g.indexOf(q.s)>=0)why.push("جودة التوصيل "+q.s);
     if(WA.w&&w!=null&&w<=WA_WAL)why.push("المحفظة "+fmt(w,2));
     if(!WA.h);else if(ac==null)why.push("لم يعمل هذا اليوم");else if(ac<WA_HRS)why.push("ساعات العمل "+fmt(ac,2));
     var lp=LP[id];if(lp){if(lp.ab>LOW_N)why.push("أداء منخفض لعدم العمل "+lp.ab+" أيام");if(lp.sh>LOW_S)why.push("أداء منخفض لعمله أقل من "+LOW_H+" ساعات في "+lp.sh+" أيام")};
-    if(WA.lo&&x&&(+x[AC]>0||+x[CP]>0)&&(cp||0)<(+WA.lov||0))why.push("طلبات قليلة");
+    if(WA.lo&&x&&(+x[AHR]>0||+x[CP]>0)&&(cp||0)<(+WA.lov||0))why.push("طلبات قليلة");
     var sn=waNote(id,day);if(sn&&why.some(function(w){return /^طلبات قليلة|^ساعات العمل|^لم يعمل/.test(w)}))why.push("ملاحظة الشيت - "+sn);
     var tg=WA.tg?waTgOf(id,day):[];if(tg.length)why.push("عليه أكواد الهيئة");
     var bt=WA.bt?waBtOf(id,day):null;if(WA.bt&&bt!=null&&(!WA.bg.length||WA.bg.indexOf(bt)>=0))why.push("باتش "+bt);
@@ -1131,7 +1132,7 @@ function waName(){if(waAbs())return WA.sm.map(waStTxt).join(" و ")+" "+waCatTxt
 var LOW_H=8,LOW_N=4,LOW_S=4,WALOW={};
 function waLow(day){var kk=day+"|"+waFrom(day)+"|"+Object.keys(data.days).length;if(WALOW.k===kk)return WALOW.m;var m0=waFrom(day),ds=waDays().filter(function(d){return d>=m0&&d<=day}).sort(),first={},seen={},out={};
   days().forEach(function(d){for(var id in data.days[d]){if(!first[id]||d<first[id])first[id]=d;if(d>=m0&&d<=day)seen[id]=1}});
-  Object.keys(seen).forEach(function(id){var c=data.couriers[id]||{},ab=0,sh=0;ds.forEach(function(d){if(d<first[id]||waOff(c,d))return;var x=data.days[d][id],h=x&&x[AC]!=null?+x[AC]:0;if(!(h>0))ab++;else if(h<LOW_H)sh++});
+  Object.keys(seen).forEach(function(id){var c=data.couriers[id]||{},ab=0,sh=0;ds.forEach(function(d){if(d<first[id]||waOff(c,d))return;var x=data.days[d][id],h=x&&x[AHR]!=null?+x[AHR]:0;if(!(h>0))ab++;else if(h<LOW_H)sh++});
     if(ab>LOW_N||sh>LOW_S)out[id]={ab:ab,sh:sh}});
   WALOW={k:kk,m:out};return out}
 function waCols(){var h=["#","Rider ID","الاسم","الجوال"],w=[4,9,21,11];if(!WA.tg){h.push("المدينة");w.push(8)}if(waCpOn()){h.push("الطلبات");w.push(7)}if(WA.q){h.push("الجودة");w.push(7)}if(WA.w){h.push("المحفظة");w.push(10)}if(WA.h){h.push("الساعات الفعلية","المخططة");w.push(9,8)}if(WA.lp){h.push("عدد أيام لم يعمل","عدد أيام أقل من "+LOW_H+" ساعات");w.push(8,10)}
@@ -1323,7 +1324,7 @@ function rrQuick(k){var r=rrRange(),L=r.last;if(!L)return;if(k==="d"){ui0.rrf=ui
   else if(k==="m"){ui0.rrf=L.slice(0,8)+"01";ui0.rrt=L}else if(k==="pm"){var e=new Date(L.slice(0,8)+"01T12:00:00Z");e.setUTCDate(0);ui0.rrt=e.toISOString().slice(0,10);ui0.rrf=ui0.rrt.slice(0,8)+"01"}render()}
 function rrCalc(id,f,t){var c=data.couriers[id]||{},first="";days().forEach(function(d){if(data.days[d][id]&&(!first||d<first))first=d});
   var ds=waDays().filter(function(d){return d>=f&&d<=t}).sort(),rows=[],s={n:0,wk:0,ab:0,sh:0,ok:0,off:0,ac:0,pl:0,cp:0,ns:0,de:0};
-  ds.forEach(function(d){if(!first||d<first)return;var x=data.days[d][id],k=waStOf(c,d),h=x&&x[AC]!=null?+x[AC]:0,r={d:d,x:x,h:h,pl:x&&x[PL]!=null?+x[PL]:null,cp:x?+x[CP]||0:0,ns:x?+x[NS]||0:0,de:x?deX(x[DE]):0};
+  ds.forEach(function(d){if(!first||d<first)return;var x=data.days[d][id],k=waStOf(c,d),h=x&&x[AHR]!=null?+x[AHR]:0,r={d:d,x:x,h:h,pl:x&&x[PL]!=null?+x[PL]:null,cp:x?+x[CP]||0:0,ns:x?+x[NS]||0:0,de:x?deX(x[DE]):0};
     if(k!=="w"){r.st=waStTxt(k);r.c="off";s.off++}else{s.n++;if(!(h>0)){r.st="لم يعمل";r.c="bad";s.ab++}else{s.wk++;if(h<LOW_H){r.st="أقل من "+LOW_H+" ساعات";r.c="warn";s.sh++}else{r.st="مكتمل";r.c="ok";s.ok++}}}
     s.ac+=h;s.pl+=r.pl||0;s.cp+=r.cp;s.ns+=r.ns;s.de+=r.de;rows.push(r)});
   s.low=s.ab>LOW_N||s.sh>LOW_S;return {id:id,c:c,first:first,rows:rows,s:s,f:f,t:t}}
@@ -1520,7 +1521,7 @@ function shCalc(mon){
     var lv=last&&data.days[last][id],q=c.q&&c.q[mon],dd=[];
     for(var i=1;i<=nd;i++){var d=mon+"-"+(i<10?"0":"")+i,r=data.days[d]&&data.days[d][id];dd.push(r&&r[CP]!=null?+r[CP]:0)}
     var ph=String(c.ph||"").replace(/^966/,""),e=x[id]||{};
-    return {no:cnt[cat],cat:cat,name:c.n||"",iq:SHIQ&&SHIQ!=="loading"?(SHIQ[id]||""):"",ph:ph,id:id,bt:btMonth(id,ds),tga:ecMonth(id,ds),h:lv&&lv[AC]!=null?+lv[AC]:0,de:lv&&lv[DE]!=null?deX(lv[DE]):0,
+    return {no:cnt[cat],cat:cat,name:c.n||"",iq:SHIQ&&SHIQ!=="loading"?(SHIQ[id]||""):"",ph:ph,id:id,bt:btMonth(id,ds),tga:ecMonth(id,ds),h:lv&&lv[AHR]!=null?+lv[AHR]:0,de:lv&&lv[DE]!=null?deX(lv[DE]):0,
       q:q&&q.s||"",w:c.w&&c.w.b!=null?c.w.b:null,dd:dd,tot:dd.reduce(function(a,b){return a+b},0),f:e.f==null?null:e.f,n:e.n||""}});
   return {mon:mon,last:last,nd:nd,rows:rows};
 }
@@ -1641,8 +1642,8 @@ function vCourier(){
     else{var rk=v.rk,arr={length:v.cn};
       res+='<div class="hero"><span class="hero-num num">'+fmt(v[CP],0)+'</span><span>طلب مكتمل في '+dl(d)+'</span></div>'+
       '<div class="kpis" style="margin-top:12px">'+(rk?kpi("ترتيبك في اليوم",'<span class="num">'+rk+'</span> <span style="font-size:14px;color:var(--muted)">من <span class="num">'+arr.length+'</span></span>',v.av!=null?'متوسط المناديب <span class="num">'+fmt(v.av,1)+'</span> طلب':""):"")+
-      (cjOnly(id)?"":(v[NT]!=null||v[AC]!=null?kpi("نسبة القبول",P(v[AR]),'<span class="num">'+fmt(v[AD],0)+'</span> مقبول من <span class="num">'+fmt(v[NT],0)+'</span>')+kpi("ساعات العمل",N(v[AC]),'من <span class="num">'+fmt(v[PL])+'</span> مخططة'):"")+(v[DP]!=null?kpi("المسافة المستحقة",N(v[DP],1)+' <span style="font-size:14px">كم</span>',""):"")+(v[DE]!=null?kpi("الطلبات المرفوضة",N(deX(v[DE]),0),'المسموح <span class="num">2</span> يومياً، رفضت <span class="num">'+fmt(v[DE],0)+'</span>'):"")+(+v[NS]?kpi("عدم حضور",N(v[NS],0),""):""))+'</div>';}
-    var hist=mine.slice(-14).reverse().map(function(x){var y=data.days[x][id];return '<tr class="click" data-cday="'+x+'"><td>'+dl(x)+'</td><td>'+N(y[CP],0)+'</td>'+(cjOnly(id)?'':'<td>'+P(y[AR])+'</td><td>'+N(y[AC])+'</td>')+'</tr>'}).join("");
+      (cjOnly(id)?"":(v[NT]!=null||v[AHR]!=null?kpi("نسبة القبول",P(v[AR]),'<span class="num">'+fmt(v[AD],0)+'</span> مقبول من <span class="num">'+fmt(v[NT],0)+'</span>')+kpi("ساعات العمل",N(v[AHR]),'من <span class="num">'+fmt(v[PL])+'</span> مخططة'):"")+(v[DP]!=null?kpi("المسافة المستحقة",N(v[DP],1)+' <span style="font-size:14px">كم</span>',""):"")+(v[DE]!=null?kpi("الطلبات المرفوضة",N(deX(v[DE]),0),'المسموح <span class="num">2</span> يومياً، رفضت <span class="num">'+fmt(v[DE],0)+'</span>'):"")+(+v[NS]?kpi("عدم حضور",N(v[NS],0),""):""))+'</div>';}
+    var hist=mine.slice(-14).reverse().map(function(x){var y=data.days[x][id];return '<tr class="click" data-cday="'+x+'"><td>'+dl(x)+'</td><td>'+N(y[CP],0)+'</td>'+(cjOnly(id)?'':'<td>'+P(y[AR])+'</td><td>'+N(y[AHR])+'</td>')+'</tr>'}).join("");
     return sampleNote()+head+'<section class="panel"><h2>عدد طلبات يوم محدد</h2>'+res+'</section>'+(hist?'<section class="panel"><h2>آخر أيامي</h2><div class="tbl" style="box-shadow:none"><table><thead><tr><th>اليوم</th><th>المكتملة</th>'+(cjOnly(id)?'':'<th>القبول</th><th>الساعات</th>')+'</tr></thead><tbody>'+hist+'</tbody></table></div></section>':"");
   }
   if(cs==="all"){var amo={};mine.forEach(function(d){var m=d.slice(0,7);amo[m]=(amo[m]||0)+(+data.days[d][id][CP]||0)});var aml=Object.keys(amo).sort().reverse(),am=ui0.am&&amo[ui0.am]!=null?ui0.am:(aml[0]||curMonth());
@@ -1823,7 +1824,7 @@ function parseRows(rows,fallbackDate){
     function hr(test){var i=col(h,test);return i<0?null:toHrs(r[i])}
     var wdays=n(eq("working days"));if(wdays>1)out.multiDay=true;
     if(C.ci>=0)x[CI]=String(r[C.ci]).trim();if(C.co>=0)x[CO]=String(r[C.co]).trim();
-    x[SH]=n(eq("# shifts","shifts","shifts done"));x[PL]=hr(has("planned"));x[AC]=hr(PF_AC);x[BR]=hr(eq("break hours"));
+    x[SH]=n(eq("# shifts","shifts","shifts done"));x[PL]=hr(has("planned"));x[AHR]=hr(PF_AC);x[BR]=hr(eq("break hours"));
     x[AR]=rt(eq("acceptance rate"));x[CR]=rt(eq("contact rate"));x[NS]=n(eq("no shows"));x[NT]=n(eq("notified deliveries"));x[CP]=n(eq("completed deliveries","completed","orders"));
     x[AD]=n(eq("accepted deliveries"));x[ST]=n(eq("stacked deliveries"));x[ATT]=rt(eq("attendance rate"));x[LH]=hr(eq("lost hours"));x[CA]=n(eq("cancelled deliveries"));x[DE]=n(eq("declined deliveries"));
     var vi=col(h,eq("vehicle name","vehicle"));if(vi>=0)p.v=String(r[vi]).trim();var tg=col(h,eq("tga status"));if(tg>=0)p.tga=String(r[tg]).trim();var eci=col(h,eq("error codes","error code"));if(eci>=0)x[EC]=ecJoin(x[EC],r[eci]);var bti=col(h,eq("batch number","batch"));if(bti>=0&&String(r[bti]).trim()!==""&&!isNaN(+r[bti]))x[BT]=+r[bti];
@@ -1900,7 +1901,7 @@ function dayWipe(daily){var p={};upDays(daily.perf).forEach(function(d){p[d]=1})
 /* distance rows with 0 km and 0 orders for a rider who has no performance row that day carry nothing: not saved */
 function distKeep(daily){var has={};daily.perf.forEach(function(r){has[r.day+"|"+r.rider_id]=1});var o=(data&&data.days)||{};
   return daily.dist.filter(function(r){if(+r.distance_km||+r.payable_km||+r.completed_dist)return true;if(has[r.day+"|"+r.rider_id])return true;
-    if(upDays(daily.perf).indexOf(r.day)>=0)return false;var x=o[r.day]&&o[r.day][r.rider_id];return !!(x&&x[AC]!=null)})}
+    if(upDays(daily.perf).indexOf(r.day)>=0)return false;var x=o[r.day]&&o[r.day][r.rider_id];return !!(x&&x[AHR]!=null)})}
 function dayClear(rows,cols){var ds=upDays(rows);if(!ds.length)return null;var o={};cols.forEach(function(k){o[k]=null});
   return sb.from("daily").update(o).in("day",ds).then(function(r){if(r.error)throw r.error})}
 function dayPurge(rows){var ds=upDays(rows);if(!ds.length)return null;var q=sb.from("daily").select("day,rider_id,distance_km,payable_km,completed_dist").in("day",ds);
