@@ -1691,8 +1691,8 @@ function vData(){
   var all=courierIds(),noIq=all.filter(function(id){return !(data.couriers[id]&&data.couriers[id].h)});
   var ups=ui.upload||[],prev="";
   if(ups.length){prev='<div class="panel" style="background:var(--sunk);box-shadow:none;margin-top:12px"><h2>معاينة الملفات</h2><div class="tbl" style="box-shadow:none;margin-block:8px 12px"><table><thead><tr><th>الملف</th><th>النوع</th><th>الصفوف</th><th>التاريخ</th><th>ملاحظات</th></tr></thead><tbody>'+
-    ups.map(function(u){var dt=u.type==="quality"?(u.month||"—"):u.from?(u.from===u.to?u.from:u.from+" ← "+u.to):"—";var notes=[];if(u.skippedToday)notes.push('استُبعد '+u.skippedToday+' صف من اليوم الحالي');if(u.bad)notes.push(u.bad+' صف بدون ID أو تاريخ');if(u.multiDay)notes.push('الملف يغطي أكثر من يوم ولن يُحفظ. صدّره ليوم واحد');
-      return '<tr><td class="s">'+esc(u.file)+'</td><td>'+FTYPES[u.type]+'</td><td>'+N(u.rows,0)+'</td><td class="num">'+esc(dt)+'</td><td class="s" style="white-space:normal;color:'+(u.multiDay?"var(--bad)":"var(--muted)")+'">'+esc(notes.join("، ")||"—")+'</td></tr>'}).join("")+'</tbody></table></div>'+
+    ups.map(function(u){var dt=u.type==="quality"?(u.month||"—"):u.from?(u.from===u.to?u.from:u.from+" ← "+u.to):"—";var notes=[];if(u.skippedToday)notes.push('استُبعد '+u.skippedToday+' صف من اليوم الحالي');if(u.bad)notes.push(u.bad+' صف بدون ID أو تاريخ');if(u.missing&&u.missing.length)notes.push('⚠ عمود غير موجود في الملف: '+u.missing.join("، ")+' (سيُحفظ فارغاً)');if(u.multiDay)notes.push('الملف يغطي أكثر من يوم ولن يُحفظ. صدّره ليوم واحد');
+      return '<tr><td class="s">'+esc(u.file)+'</td><td>'+FTYPES[u.type]+'</td><td>'+N(u.rows,0)+'</td><td class="num">'+esc(dt)+'</td><td class="s" style="white-space:normal;color:'+(u.multiDay||(u.missing&&u.missing.length)?"var(--bad)":"var(--muted)")+'">'+esc(notes.join("، ")||"—")+'</td></tr>'}).join("")+'</tbody></table></div>'+
     '<p class="hint">البيانات الجديدة تستبدل نفس الأيام والمناديب، وباقي البيانات تبقى.</p>'+
     '<div class="row"><button class="btn pri" id="applyUp"'+(ui.busy?" disabled":"")+'>اعتماد وحفظ</button><button class="btn" id="cancelUp">إلغاء</button></div></div>';}
   return '<section class="panel"><h2>رفع تقارير هنقرستيشن</h2><p class="hint">من تقرير 3PL Report صدّر الجداول بصيغة CSV وارفعها هنا مرة واحدة. تعرف اللوحة نوع كل ملف من أعمدته. صفوف اليوم الحالي تُستبعد تلقائياً.</p>'+
@@ -1753,6 +1753,9 @@ function render(){
    Riders Wallet (current balance), Delivery Quality Segmentation (monthly), plus a roster of Iqama numbers. */
 var FTYPES={perf:"تقرير أداء المناديب",dist:"تقرير المسافة",wallet:"تقرير المحفظة",quality:"تقرير جودة التوصيل",roster:"بيانات المناديب (الإقامة والأسماء)",fuel:"تقرير استهلاك المحروقات (الدريس)"};
 function digits(s){return String(s==null?"":s).replace(/[۰-۹]/g,function(c){return "۰۱۲۳۴۵۶۷۸۹".indexOf(c)}).replace(/[٠-٩]/g,function(c){return "٠١٢٣٤٥٦٧٨٩".indexOf(c)})}
+/* hours cell: number, "8:30"/"8:30:00", or an Excel time read as a Date (cellDates) -> decimal hours */
+function toHrs(v){if(v instanceof Date&&!isNaN(v)){var dd=Math.round((Date.UTC(v.getFullYear(),v.getMonth(),v.getDate())-Date.UTC(1899,11,30))/864e5);return Math.round((dd*24+v.getHours()+v.getMinutes()/60+v.getSeconds()/3600)*100)/100}
+  var t=digits(v).trim(),m=t.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);if(m)return Math.round((+m[1]+m[2]/60+(m[3]?m[3]/3600:0))*100)/100;return toNum(v)}
 function toNum(v){var n=parseFloat(digits(v).replace(/[,%\s]/g,""));return isNaN(n)?0:n}
 function toRate(v){var s=digits(v).trim();if(s==="")return null;var n=parseFloat(s.replace(/[,%\s]/g,""));if(isNaN(n))return null;return (s.indexOf("%")<0&&n<=1)?Math.round(n*10000)/100:n}
 function frac(v){var r=toRate(v);return r==null?null:r/100}
@@ -1769,7 +1772,7 @@ function normDate(v){
 function normMonth(v){var s=digits(v instanceof Date?normDate(v):v).trim(),m;
   if((m=s.match(/^([A-Za-z]{3})[a-z]* (\d{4})/))&&MO[m[1].toLowerCase()])return m[2]+"-"+String(MO[m[1].toLowerCase()]).padStart(2,"0");
   if(m=s.match(/^(\d{4})[-\/.](\d{1,2})/))return m[1]+"-"+m[2].padStart(2,"0");return null}
-function H(h){return String(h||"").replace(/^﻿/,"").replace(/ـ/g,"").toLowerCase().replace(/[_\s]+/g," ").trim()}
+function H(h){return String(h||"").replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u00a0]/g," ").replace(/ـ/g,"").toLowerCase().replace(/[_\s]+/g," ").trim()}
 /* first column whose header passes test */
 function col(hdr,test){for(var i=0;i<hdr.length;i++){if(test(H(hdr[i])))return i}return -1}
 function has(w){return function(h){return h.indexOf(w)>=0}}
@@ -1786,11 +1789,15 @@ function detect(hdr){var hs=hdr.map(H);function any(w){return hs.some(function(h
   return null}
 function cell(r,i){return i<0?null:r[i]}
 function normPh(v){var s=digits(v).trim().replace(/\.0$/,"").replace(/\D/g,"");if(s.slice(0,3)==="966")s=s.slice(3);s=s.replace(/^0+/,"");return /^5\d{8}$/.test(s)?"966"+s:""}
+/* fadhel 2026-12-13: «Actual Working Hours» -> actual_hours (never the new «Avg. Working Hours/ Day» column) */
+function PF_AC(x){return x==="actual working hours"||(x.indexOf("actual working")>=0&&x.indexOf("avg")<0&&x.indexOf("average")<0)}
+var PF_REQ=[["Completed Deliveries",eq("completed deliveries","completed","orders")],["Planned Hours",has("planned")],["Actual Working Hours",PF_AC],["Shifts",eq("# shifts","shifts","shifts done")]];
 function parseRows(rows,fallbackDate){
   var fz=parseFuel(rows);if(fz)return fz;
   var hi=-1,type=null;for(var k=0;k<Math.min(rows.length,30);k++){type=detect(rows[k]);if(type){hi=k;break}}
   if(hi<0)throw new Error("cols");
   var h=rows[hi],I=idCol(h),out={type:type,days:{},people:{},quality:{},rows:0,bad:0,skippedToday:0,multiDay:false};
+  if(type==="perf")out.missing=PF_REQ.filter(function(q){return col(h,q[1])<0}).map(function(q){return q[0]});
   var C={date:col(h,function(x){return (x.indexOf("date")>=0||x==="التاريخ")&&x.indexOf("update")<0}),ci:col(h,function(x){return x==="city name"||x==="city"||x==="المدينة"}),co:col(h,function(x){return x==="contract name"||x==="contract"||x==="العقد"}),
     name:col(h,eq("name","rider name","الاسم","الأسم","اسم المندوب")),iq:col(h,function(x){return /iqama|residency|الإقامة|الاقامة|هوية/.test(x)}),ph:col(h,function(x){return /جوال|جـوال|phone|mobile|الهاتف/.test(x.replace(/ـ/g,""))}),cat:col(h,function(x){return /^(فئ|الفئ|category)/i.test(String(x).trim())})};
   function person(id){return out.people[id]||(out.people[id]={})}
@@ -1813,11 +1820,12 @@ function parseRows(rows,fallbackDate){
     /* perf */
     function n(test){var i=col(h,test);return i<0?null:toNum(r[i])}
     function rt(test){var i=col(h,test);return i<0?null:toRate(r[i])}
+    function hr(test){var i=col(h,test);return i<0?null:toHrs(r[i])}
     var wdays=n(eq("working days"));if(wdays>1)out.multiDay=true;
     if(C.ci>=0)x[CI]=String(r[C.ci]).trim();if(C.co>=0)x[CO]=String(r[C.co]).trim();
-    x[SH]=n(eq("# shifts","shifts","shifts done"));x[PL]=n(has("planned"));x[AC]=n(has("actual working"));x[BR]=n(eq("break hours"));
+    x[SH]=n(eq("# shifts","shifts","shifts done"));x[PL]=hr(has("planned"));x[AC]=hr(PF_AC);x[BR]=hr(eq("break hours"));
     x[AR]=rt(eq("acceptance rate"));x[CR]=rt(eq("contact rate"));x[NS]=n(eq("no shows"));x[NT]=n(eq("notified deliveries"));x[CP]=n(eq("completed deliveries","completed","orders"));
-    x[AD]=n(eq("accepted deliveries"));x[ST]=n(eq("stacked deliveries"));x[ATT]=rt(eq("attendance rate"));x[LH]=n(eq("lost hours"));x[CA]=n(eq("cancelled deliveries"));x[DE]=n(eq("declined deliveries"));
+    x[AD]=n(eq("accepted deliveries"));x[ST]=n(eq("stacked deliveries"));x[ATT]=rt(eq("attendance rate"));x[LH]=hr(eq("lost hours"));x[CA]=n(eq("cancelled deliveries"));x[DE]=n(eq("declined deliveries"));
     var vi=col(h,eq("vehicle name","vehicle"));if(vi>=0)p.v=String(r[vi]).trim();var tg=col(h,eq("tga status"));if(tg>=0)p.tga=String(r[tg]).trim();var eci=col(h,eq("error codes","error code"));if(eci>=0)x[EC]=ecJoin(x[EC],r[eci]);var bti=col(h,eq("batch number","batch"));if(bti>=0&&String(r[bti]).trim()!==""&&!isNaN(+r[bti]))x[BT]=+r[bti];
     out.rows++});
   var ds=Object.keys(out.days).sort();out.dayCount=ds.length;out.from=ds[0];out.to=ds[ds.length-1];out.ids=Object.keys(out.people).length;
