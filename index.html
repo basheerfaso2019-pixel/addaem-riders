@@ -2143,7 +2143,7 @@ sb.from("settings").select("value").eq("key","company").maybeSingle().then(funct
 
 /* ===== قسم الأسطول (fadhel 2026-12-10): fields follow his file «اسطول المركبات.xlsx». Admin only. Uses the AC register engine below. ===== */
 var FL={msg:{}};
-var FL_VIEWS=[["fl_home","لوحة الأسطول","Fleet Dashboard"],["fl_veh","المركبات","Vehicles"],["fl_auth","التفاويض","Authorizations"],["fl_mnt","صيانة السيارات","Car Maintenance"],["fl_oil","تتبع الزيت","Oil Tracking"],["fl_acc","الحوادث ونسبة التحمل","Accidents & Liability"],["fl_clm","مطالبات الحوادث","Accident Claims"],["fl_inv","الجرد الدوري","Periodic Inventory"]];
+var FL_VIEWS=[["fl_home","لوحة الأسطول","Fleet Dashboard"],["fl_veh","المركبات","Vehicles"],["fl_auth","التفاويض","Authorizations"],["fl_mnt","صيانة السيارات","Car Maintenance"],["fl_oil","تتبع الزيت","Oil Tracking"],["fl_acc","الحوادث ونسبة التحمل","Accidents & Liability"],["fl_clm","مطالبات الحوادث","Accident Claims"],["fl_inv","الجرد الدوري","Periodic Inventory"],["fl_fu","المتابعة","Follow-up"]];
 FL_VIEWS.forEach(function(x){TITLES[x[0]]=x[1]});
 function flDays(d){if(!d)return null;return Math.round((new Date(d+"T00:00:00")-new Date(stToday()+"T00:00:00"))/864e5)}
 function flExp(d){var n=flDays(d);if(n==null)return '<span class="flchip fl-mid">غير مسجل</span>';
@@ -2168,9 +2168,11 @@ var FL_DS={
  fm:{t:"fleet_maint",ord:"day",f:[["plate","اللوحة","text",1],["vehicle_type","نوع المركبة"],["driver","السائق"],["day","تاريخ الفحص","date"],["done_on","تاريخ الانتهاء من الإصلاح","date"],["kind","نوع الصيانة"],["parts","القطع التالفة أو المعدلة","wide"],
    ["parts_cost","تكلفة القطع","num"],["labor_cost","تكلفة شغل اليد","num"],["workshop","ورشة الإصلاح"],["unrepaired","القطع التي لم تصلح"],["notes","الملاحظة","wide"]]},
  fa:{t:"fleet_accidents",ord:"day",f:[["category","التصنيف","sel",{bike:"حوادث الدبابات",liability:"نسبة تحمل حوادث",lease:"حوادث سيارات التمليك"}],["report_no","رقم الحادث نجم/المرور"],["day","تاريخ الحادث","date"],["plate","رقم المركبة"],["vehicle_type","نوع المركبة"],
-   ["rider_name","اسم المندوب","text",1],["rider_iqama","هوية المندوب"],["liability_text","نسبة الخطأ","liab"],["repair_party","جهة / حالة الإصلاح"],["amount","مبلغ التحمل","num"],["notes","الملاحظات","wide"]]},
+   ["rider_name","اسم المندوب","text",1],["rider_iqama","هوية المندوب"],["liability_text","نسبة الخطأ","liab"],["repair_party","جهة / حالة الإصلاح"],["amount","مبلغ التحمل","num"],
+   ["status","حالة الإغلاق","sel",{open:"مفتوحة",repairing:"قيد الإصلاح",awaiting_deduction:"بانتظار خصم المندوب",closed:"مغلقة"}],["owner","المسؤول"],["follow_up_on","موعد المتابعة","date"],["closed_on","تاريخ الإغلاق","date"],["close_reason","سبب الإغلاق"],["rider_share","تحمّل المندوب","num"],["deducted_on","تاريخ الخصم","date"],["notes","الملاحظات","wide"]]},
  fc:{t:"fleet_claims",ord:"day",f:[["report_no","رقم الحادث نجم/المرور"],["day","تاريخ الحادث","date"],["plate","رقم المركبة"],["vehicle_type","نوع المركبة"],["rider_name","اسم المندوب","text",1],["rider_iqama","هوية المندوب"],["liability_text","نسبة الخطأ","liab"],
-   ["amount","مبلغ التقدير","num"],["insurer","جهة المطالبة"],["claim_no","رقم المطالبة"],["repair_party","جهة الإصلاح"],["status","الحالة","sel",{open:"مفتوحة",review:"قيد الدراسة",paid:"تم التحويل",rejected:"مرفوضة"}],["received","المبلغ المستلم","num"],["notes","ملاحظات","wide"]]},
+   ["amount","مبلغ التقدير","num"],["insurer","جهة المطالبة"],["claim_no","رقم المطالبة"],["repair_party","جهة الإصلاح"],["status","الحالة","sel",{open:"مفتوحة",submitted:"مقدّمة للتأمين",received:"مستلمة",rejected:"مرفوضة",paid:"مستلمة",review:"قيد الدراسة"},{hide:["paid","review"]}],["received","المبلغ المستلم","num"],["received_on","تاريخ الاستلام","date"],
+   ["owner","المسؤول"],["follow_up_on","موعد المتابعة","date"],["closed_on","تاريخ الإغلاق","date"],["close_reason","سبب الإغلاق"],["notes","ملاحظات","wide"]]},
  fi:{t:"fleet_inventory",ord:"day",f:[["plate","رقم اللوحة","text",1],["reg_no","رقم الاستمارة"],["driver","سائق المركبة"],["iqama","رقم الإقامة"],["phone","رقم الجوال"],["day","تاريخ الجرد","date"],["km","الكيلومترات","num"],["damages","الأضرار الواضحة","wide"],
    ["damage_type","نوع الضرر"],["caused_by","المتسبب في الضرر"],["estimate","تقدير مبلغ الإصلاح"],["pre_check","فحص قبل الاستخدام"],["post_check","فحص بعد الاستخدام"],["status","حالة المركبة"],["rider_damage","تلفيات المندوب"],["notes","ملاحظات","wide"]]}};
 function flReady(ks){var w=ks.filter(function(k){return !AC[k].loaded});if(!w.length)return true;w.forEach(function(k){acLoad(k)});return false}
@@ -2209,14 +2211,32 @@ function flAcc(){if(!flReady(["fa"]))return flWait();var c=AC.q.fa_cat||"bike",a
   var n=function(x){return AC.fa.rows.filter(function(a){return (a.category||"bike")===x}).length},amt=rows.reduce(function(s,a){return s+(+a.amount||0)},0),onR=rows.filter(function(a){return a.at_fault==="rider"}).length;
   return acForm("fa")+'<section class="panel">'+flHead("fa","الحوادث ونسبة التحمل")+flPills("fa_cat",[["bike","حوادث الدبابات ("+n("bike")+")"],["liability","نسبة تحمل حوادث ("+n("liability")+")"],["lease","حوادث سيارات التمليك ("+n("lease")+")"]])+
     '<div class="sttiles fl"><div><b class="num">'+rows.length+'</b>حادث</div><div><b class="num">'+onR+'</b>الخطأ على المندوب</div>'+(c!=="bike"?'<div><b class="num">'+fmt(amt)+'</b>مبالغ التحمل المثبتة</div>':'')+'</div>'+
-    '<div class="fltools">'+flSearch("fa","بحث برقم الحادث أو اللوحة أو المندوب…")+'</div>'+acTable("fa",rows,["report_no","day","plate","vehicle_type","rider_name","rider_iqama","liability_text","repair_party"].concat(c!=="bike"?["amount"]:[]).concat(["notes"]))+flMsg("acimpfa")+'</section>'}
+    '<div class="fltools">'+flSearch("fa","بحث برقم الحادث أو اللوحة أو المندوب…")+'</div>'+acTable("fa",rows,["report_no","day","plate","vehicle_type","rider_name","rider_iqama","liability_text","repair_party"].concat(c!=="bike"?["amount"]:[]).concat(["status","owner","follow_up_on","rider_share","deducted_on","closed_on","notes"]))+flMsg("acimpfa")+'</section>'}
 function flClm(){if(!flReady(["fc"]))return flWait();var rows=acFilter("fc",AC.fc.rows).slice().sort(function(a,b){return (b.day||"").localeCompare(a.day||"")});
-  var amt=rows.reduce(function(s,c){return s+(+c.amount||0)},0),paid=rows.filter(function(c){return c.status==="paid"}).reduce(function(s,c){return s+(+c.received||+c.amount||0)},0);
+  var amt=rows.reduce(function(s,c){return s+(+c.amount||0)},0),paid=rows.filter(function(c){return c.status==="paid"||c.status==="received"}).reduce(function(s,c){return s+(+c.received||+c.amount||0)},0);
   return acForm("fc")+'<section class="panel">'+flHead("fc","مطالبات حوادث المركبات (سيارات ودبابات)")+'<div class="sttiles fl"><div><b class="num">'+rows.length+'</b>مطالبة</div><div><b class="num">'+fmt(amt)+'</b>مبالغ التقدير</div><div><b class="num">'+fmt(paid)+'</b>تم تحويله</div><div><b class="num">'+fmt(Math.max(0,amt-paid))+'</b>المتبقي</div></div>'+
-    '<div class="fltools">'+flSearch("fc","بحث برقم الحادث أو اللوحة أو المندوب أو رقم المطالبة…")+'</div>'+acTable("fc",rows,["report_no","day","plate","vehicle_type","rider_name","liability_text","amount","insurer","claim_no","repair_party","status","notes"])+flMsg("acimpfc")+'</section>'}
+    '<div class="fltools">'+flSearch("fc","بحث برقم الحادث أو اللوحة أو المندوب أو رقم المطالبة…")+'</div>'+acTable("fc",rows,["report_no","day","plate","vehicle_type","rider_name","liability_text","amount","insurer","claim_no","repair_party","status","received","received_on","owner","follow_up_on","closed_on","notes"])+flMsg("acimpfc")+'</section>'}
 function flInv(){if(!flReady(["fi"]))return flWait();var rows=acFilter("fi",AC.fi.rows);
   return acForm("fi")+'<section class="panel">'+flHead("fi","الجرد الدوري للمركبات")+'<div class="fltools">'+flSearch("fi","بحث باللوحة أو السائق…")+'</div>'+acTable("fi",rows,["plate","reg_no","driver","iqama","phone","day","km","damages","damage_type","caused_by","estimate","pre_check","post_check","status","rider_damage","notes"])+flMsg("acimpfi")+'</section>'}
-function vFleet(){return ({fl_home:flHome,fl_veh:flVeh,fl_auth:flAuth,fl_mnt:flMnt,fl_oil:flOil,fl_acc:flAcc,fl_clm:flClm,fl_inv:flInv}[view]||flHome)()}
+/* «المتابعة» (fadhel 2026-12-14): read-only list from the fleet_followup view, oldest first, overdue rows red */
+var FU={rows:[],loaded:false,busy:false,err:""};
+var FU_ST={open:"مفتوحة",repairing:"قيد الإصلاح",awaiting_deduction:"بانتظار خصم المندوب",closed:"مغلقة",submitted:"مقدّمة للتأمين",received:"مستلمة",paid:"مستلمة",rejected:"مرفوضة",review:"قيد الدراسة"};
+function fuLoad(){if(FU.busy)return;FU.busy=true;
+  sb.from("fleet_followup").select("kind,id,day,age_days,status,owner,follow_up_on,overdue,rider_name,plate,amount,notes").then(function(r){FU.busy=false;FU.loaded=true;if(r.error){FU.err=r.error.message;FU.rows=[]}else{FU.err="";FU.rows=r.data||[]}render()})}
+function flFu(){if(!FU.loaded){fuLoad();return flWait()}
+  var kd=AC.q.fuk||"",ow=AC.q.fuo||"",owners={};FU.rows.forEach(function(x){if(x.owner)owners[x.owner]=1});
+  var rows=FU.rows.filter(function(x){return (!kd||x.kind===kd)&&(!ow||(ow==="__none"?!x.owner:x.owner===ow))}).sort(function(a,b){return (b.age_days||0)-(a.age_days||0)||String(a.day||"").localeCompare(String(b.day||""))});
+  var na=FU.rows.filter(function(x){return x.kind==="accident"}).length,cl=FU.rows.filter(function(x){return x.kind==="claim"}),sc=cl.reduce(function(t,x){return t+(+x.amount||0)},0),od=rows.filter(function(x){return x.overdue}).length;
+  var td=function(v){return '<td>'+(v==null||v===""?"—":esc(v))+'</td>'};
+  return '<section class="panel"><div class="stmthead"><h2>المتابعة</h2><div class="stmttools"><button class="btn sm" data-furel="1">تحديث</button></div></div>'+(FU.err?'<div class="note">تعذّر التحميل: '+esc(FU.err)+'</div>':'')+
+    '<div class="sttiles fl"><div><b class="num">'+na+'</b>حوادث مفتوحة</div><div><b class="num">'+cl.length+'</b>مطالبات مفتوحة</div><div><b class="num">'+fmt(sc)+'</b>مجموع مبالغ المطالبات</div><div><b class="num">'+od+'</b>متأخرة عن موعد المتابعة</div></div>'+
+    '<div class="fltools">'+acSel("acQ_fuk","النوع",[["accident","حادثة"],["claim","مطالبة"]],kd)+acSel("acQ_fuo","المسؤول",Object.keys(owners).sort().map(function(o){return [o,o]}).concat([["__none","بدون مسؤول"]]),ow)+'<span class="chip">المعروض: <b class="num">'+rows.length+'</b></span></div>'+
+    '<div class="tbl"><table><thead><tr><th>م</th><th>النوع</th><th>التاريخ</th><th>العمر (يوم)</th><th>الحالة</th><th>المسؤول</th><th>موعد المتابعة</th><th>المندوب</th><th>اللوحة</th><th>المبلغ</th><th>ملاحظات</th></tr></thead><tbody>'+
+    (rows.map(function(x,i){return '<tr'+(x.overdue?' style="background:rgba(220,38,38,.14);color:var(--bad)"':'')+'><td class="num">'+(i+1)+'</td><td>'+(x.kind==="claim"?"مطالبة":x.kind==="accident"?"حادثة":esc(x.kind||"—"))+'</td><td class="num">'+esc(x.day||"—")+'</td><td class="num">'+(x.age_days==null?"—":x.age_days)+'</td><td>'+esc(FU_ST[x.status]||x.status||"—")+'</td>'+td(x.owner)+
+      '<td class="num">'+esc(x.follow_up_on||"—")+(x.overdue?' ⚠':'')+'</td>'+td(x.rider_name)+td(x.plate)+'<td class="num">'+(x.amount==null?"—":fmt(+x.amount))+'</td><td style="white-space:normal;min-width:140px">'+(x.notes?esc(x.notes):"—")+'</td></tr>'}).join("")||'<tr><td class="empty" colspan="11">لا توجد حالات مفتوحة.</td></tr>')+
+    '</tbody></table></div></section>'}
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-furel]");if(t){FU.loaded=false;FU.rows=[];render()}});
+function vFleet(){return ({fl_home:flHome,fl_veh:flVeh,fl_auth:flAuth,fl_mnt:flMnt,fl_oil:flOil,fl_acc:flAcc,fl_clm:flClm,fl_inv:flInv,fl_fu:flFu}[view]||flHome)()}
 
 /* ---------- fleet Excel import ---------- */
 function flParse(sh){var g=function(re){var n=Object.keys(sh).filter(function(x){return re.test(x)})[0];return n?sh[n]:null};
@@ -2359,7 +2379,7 @@ function acCell(k,f,v,r){if(f[2]==="exp"){if(!v&&r&&f[0]==="med_until"&&r.med_te
 function acForm(k){var id=AC.edit[k],e=id?(AC[k].rows.filter(function(x){return String(x.id)===String(id)})[0]||{}):{};if(!id&&!AC.add[k])return '';
   return '<section class="panel"><div class="stmthead"><h2>'+(FL_DS[k]?(id?"تعديل سجل":"إضافة سجل"):(id?"تعديل حساب":"إضافة حساب"))+'</h2><div class="stmttools"><button class="btn sm" data-accancel="'+k+'">إلغاء</button></div></div><div class="flform">'+
     AC_F[k].map(function(f){var v=e[f[0]],idn="ac_"+k+"_"+f[0];
-      if(f[2]==="sel"){var o=f[3],has=v&&!o[v];return '<label>'+f[1]+'<select id="'+idn+'"><option value="">—</option>'+Object.keys(o).map(function(x){return '<option value="'+esc(x)+'"'+(v===x?" selected":"")+'>'+esc(o[x])+'</option>'}).join("")+(has?'<option selected value="'+esc(v)+'">'+esc(v)+'</option>':'')+'</select></label>'}
+      if(f[2]==="sel"){var o=f[3],has=v&&!o[v],hid=(f[4]&&f[4].hide)||[];return '<label>'+f[1]+'<select id="'+idn+'"><option value="">—</option>'+Object.keys(o).filter(function(x){return hid.indexOf(x)<0||x===v}).map(function(x){return '<option value="'+esc(x)+'"'+(v===x?" selected":"")+'>'+esc(o[x])+'</option>'}).join("")+(has?'<option selected value="'+esc(v)+'">'+esc(v)+'</option>':'')+'</select></label>'}
       return flIn(idn,f[1]+(f[3]===1?" *":""),v,f[2]==="date"||f[2]==="exp"?"date":f[2]==="num"?"number":"text",f[2]==="wide"?{wide:1}:null)}).join("")+
     '<div><button class="btn pri" data-acsave="'+k+'">حفظ</button></div></div>'+flMsg("ac"+k)+'</section>'}
 function acFilter(k,rows){var q=(AC.q[k+"q"]||"").toLowerCase(),s=AC.q[k+"s"]||"",c=AC.q[k+"c"]||"",v=AC.q[k+"v"]||"";
@@ -2413,11 +2433,15 @@ function acRowFromForm(k){var o={};AC_F[k].forEach(function(f){var id="ac_"+k+"_
   var req=AC_F[k].filter(function(f){return f[3]===1})[0];if(req&&!o[req[0]])return "اكتب "+req[1]+".";
   if(FL_DS[k]){["year","km","oil_odo","oil_next","gear_odo","gear_next"].forEach(function(x){if(o[x]!=null)o[x]=Math.round(o[x])});
     if("liability_text" in o&&k!=="fi"){var lp=flLiabParse(o.liability_text);o.liability=lp.p;if(k==="fa")o.at_fault=lp.w}
+    /* fadhel 2026-12-14: close-out rules */
+    if(k==="fa"&&o.status==="closed"){if(!o.closed_on)return "اكتب تاريخ الإغلاق.";if(!o.close_reason)return "اكتب سبب الإغلاق."}
+    if(k==="fa"&&(+o.rider_share||0)>0&&!o.deducted_on)return "اكتب تاريخ الخصم (تحمّل المندوب أكبر من صفر).";
+    if(k==="fc"&&o.status==="received"){if(o.received==null)return "اكتب المبلغ المستلم.";if(!o.received_on)return "اكتب تاريخ الاستلام."}
     if(k==="fv"&&!o.vtype)o.vtype=AC.q.fv_typ||"car";if(k==="fa"&&!o.category)o.category=AC.q.fa_cat||"bike";if(k==="hs"&&!o.section)o.section=view==="hr_left"?"left":"active";return o}
   if(k==="ch"&&!AC.edit[k])o.month=AC.q.chm||stToday().slice(0,7);o.updated_at=new Date().toISOString();return o}
 function acSave(k){var o=acRowFromForm(k);if(typeof o==="string")return flSetMsg("ac"+k,o,true);var id=AC.edit[k];flSetMsg("ac"+k,"جارٍ الحفظ…");
   (id?sb.from(AC[k].t).update(o).eq("id",id).select():sb.from(AC[k].t).insert(o).select()).then(function(r){if(r.error)return flSetMsg("ac"+k,"تعذّر الحفظ: "+r.error.message,true);
-    var row=r.data[0];if(id)AC[k].rows=AC[k].rows.map(function(x){return String(x.id)===String(id)?row:x});else AC[k].rows.push(row);AC.edit[k]=null;AC.add[k]=false;FL.msg["acimp"+k]={t:id?"تم حفظ التعديل.":(FL_DS[k]?"تمت الإضافة.":"تمت إضافة الحساب."),bad:false};render()})}
+    var row=r.data[0];if(k==="fa"||k==="fc")FU.loaded=false;if(id)AC[k].rows=AC[k].rows.map(function(x){return String(x.id)===String(id)?row:x});else AC[k].rows.push(row);AC.edit[k]=null;AC.add[k]=false;FL.msg["acimp"+k]={t:id?"تم حفظ التعديل.":(FL_DS[k]?"تمت الإضافة.":"تمت إضافة الحساب."),bad:false};render()})}
 function acDel(k,id){var r=AC[k].rows.filter(function(x){return String(x.id)===String(id)})[0];if(!confirm((FL_DS[k]?"حذف السجل ":"حذف حساب ")+((r&&(r.owner_name||r.plate||r.rider_name||r.report_no))||"")+" نهائياً؟"))return;
   sb.from(AC[k].t).delete().eq("id",id).then(function(x){if(x.error)return flSetMsg("acimp"+k,"تعذّر الحذف: "+x.error.message,true);AC[k].rows=AC[k].rows.filter(function(y){return String(y.id)!==String(id)});FL.msg["acimp"+k]={t:"تم الحذف.",bad:false};render()})}
 function chCopy(from){var to=AC.q.chm,src=AC.ch.rows.filter(function(r){return r.month===from});if(!confirm("نسخ "+src.length+" حساب من "+from+" إلى "+to+"؟ (بدون عدد الطلبات وتاريخ التوقف)"))return;
