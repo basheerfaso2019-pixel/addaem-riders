@@ -385,7 +385,7 @@ function side(){
   return '<nav class="side">'+co+items.filter(function(m){return !m[3]}).map(mb).join("")+extra+'</nav>';
 }
 TITLES.perm="الصلاحيات";TITLES.sheet="شيت الأداء اليومي";TITLES.cards="بطاقات المناديب";TITLES.hire="طلب توظيف مندوب";TITLES.watch="متابعة المناديب";
-function bar(){var ld=lastDay();return '<div class="coband"><img class="colog" src="logo.png" alt="DM"><span class="coname">'+esc(data.company||"شركة التشغيل")+'</span><span class="coby">تصميم المهندس / <b>فاضل العميسي</b></span>'+((typeof view==="string"&&(view.indexOf("fl_")===0||view.indexOf("hr_")===0||view.indexOf("acc_")===0||view==="hire"||view==="salary"||view==="docs"||view==="jz"||view==="ch"))?"":'<span class="cosub">بوابة أداء مناديب هنقرستيشن</span>')+'</div><header class="bar"><h1>'+esc((isAdmin||staff)?TITLES[view]:"بوابة المندوب")+'</h1><span class="chip">آخر يوم متاح: '+(ld?dl(ld):"—")+'</span>'+(roleName()?'<span class="chip">'+esc(roleName())+'</span>':"")+'<button class="chip langbtn noi18n" id="langBtn" type="button">'+(LANG==="en"?"العربية":"English")+'</button></header>'}
+function bar(){var ld=lastDay();return '<div class="coband"><img class="colog" src="logo.png" alt="DM"><span class="coname">'+esc(data.company||"شركة التشغيل")+'</span><span class="coby">تصميم المهندس / <b>فاضل العميسي</b></span>'+((typeof view==="string"&&(view.indexOf("fl_")===0||view.indexOf("hr_")===0||view.indexOf("acc_")===0||view==="hire"||view==="salary"||view==="docs"||view==="security"||view==="jz"||view==="ch"))?"":'<span class="cosub">بوابة أداء مناديب هنقرستيشن</span>')+'</div><header class="bar"><h1>'+esc((isAdmin||staff)?TITLES[view]:"بوابة المندوب")+'</h1><span class="chip">آخر يوم متاح: '+(ld?dl(ld):"—")+'</span>'+(roleName()?'<span class="chip">'+esc(roleName())+'</span>':"")+'<button class="chip langbtn noi18n" id="langBtn" type="button">'+(LANG==="en"?"العربية":"English")+'</button></header>'}
 function sampleNote(){return false?'<div class="note">هذه بيانات تجريبية للعرض فقط. ارفع ملف هنقرستيشن من «رفع البيانات» لتظهر بياناتك الحقيقية.</div>':""}
 
 /* first name and family name: "مازن صالح مسعد ناصر الطلقي" -> "مازن الطلقي" */
@@ -1733,12 +1733,14 @@ var WAS_IN=null;
 applyLang();i18nWatch();showSplash(3200);
 function render(){
   if(booting){root.innerHTML='<div class="login" style="padding:60px 16px;text-align:center"><p class="hint">جارٍ التحميل…</p></div>';return}
+  if(MFA.pend){root.innerHTML=mfaScreen();var mc=document.getElementById("mfaCode");if(mc)try{mc.focus()}catch(x){}return}
   if(!me&&!isAdmin&&!staff)view="courier";
   var V={overall:vOverall,daily:vDaily,riders:vRiders,top:vTop,absence:vAbsence,wallet:vWallet,quality:vQuality,distance:vDistance,courier:vCourier,data:isAdmin&&vData,perm:isAdmin&&vPerm,sheet:isAdmin&&vSheet,cards:isAdmin&&vCards,hire:isAdmin&&vHire,salary:isAdmin&&vSalary,watch:isAdmin&&vWatch,susp:vSusp}[view];
   if(view.indexOf("fl_")===0)V=isAdmin?vFleet:null;
   if(view.indexOf("hr_")===0)V=isAdmin?vHr:null;
   if(view.indexOf("acc_")===0)V=isAdmin?vAcc:null;
   if(view==="docs")V=isAdmin?vDocs:null;
+  if(view==="security")V=isAdmin?vSec:null;
   if(view==="jz"||view==="ch")V=isAdmin?(view==="jz"?vJahez:vChefs):null;
   if(view!=="courier"&&view!=="data"&&view!=="perm"&&view!=="sheet"&&view!=="cards"&&view!=="hire"&&view!=="salary"&&view!=="watch"&&!canSee(view))V=staff?function(){return '<div class="panel"><p class="hint" style="margin:0">لم يحدد لك المدير أي قسم بعد.</p></div>'}:vCourier;else if(!V)V=(view==="data"||view==="perm"||view==="sheet"||view==="cards"||view==="hire"||view==="salary"||view==="watch")?vCourier:vSoon;
   var html='<div class="shell'+(isAdmin||staff?"":" solo")+'">'+side()+'<div style="min-width:0">'+bar()+'<main class="content">'+V()+'</main></div></div>';
@@ -1888,7 +1890,54 @@ function portalToData(res){
 }
 
 /* staff session: read own role, first account becomes the manager */
+/* fadhel 2026-12-14: two-step login (Supabase Auth MFA, TOTP). If the account has a verified factor and the session is aal1,
+   show the code screen and load NOTHING until it reaches aal2. Not enforced in the DB (by request). */
+var MFA={pend:null,msg:"",busy:false,factors:null,enr:null,emsg:""};
 function enterStaff(user,name){
+  return sb.auth.mfa.getAuthenticatorAssuranceLevel().then(function(r){var a=r.data||{};
+    if(a.nextLevel==="aal2"&&a.currentLevel!=="aal2"){return sb.auth.mfa.listFactors().then(function(f){var fs=((f.data&&f.data.totp)||[]).filter(function(x){return x.status==="verified"});
+      MFA.pend={user:user,name:name,fs:fs,fid:fs[0]&&fs[0].id};MFA.msg="";return null})}
+    return enterStaff0(user,name)})}
+function mfaScreen(){var p=MFA.pend;
+  return '<div class="login" style="max-width:420px;margin:60px auto;padding:0 16px"><section class="panel"><h2>الدخول بخطوتين</h2><p class="hint">أدخل الرمز المكوّن من 6 أرقام من تطبيق المصادقة على جوالك.</p>'+
+    (p.fs.length>1?'<label class="addf"><span>الجهاز</span><select id="mfaDev">'+p.fs.map(function(f){return '<option value="'+esc(f.id)+'"'+(f.id===p.fid?" selected":"")+'>'+esc(f.friendly_name||"جهاز")+'</option>'}).join("")+'</select></label>':'')+
+    '<form id="mfaF"><input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="font-size:22px;letter-spacing:6px;text-align:center;width:100%" autofocus>'+
+    (MFA.msg?'<p style="color:var(--bad);margin:8px 0 0">'+esc(MFA.msg)+'</p>':'')+
+    '<div class="row" style="margin-top:12px"><button class="btn pri"'+(MFA.busy?" disabled":"")+'>تأكيد</button><button type="button" class="btn" id="mfaOut">تسجيل خروج</button></div></form></section></div>'}
+function mfaVerify(fid,code){return sb.auth.mfa.challenge({factorId:fid}).then(function(c){if(c.error)throw c.error;return sb.auth.mfa.verify({factorId:fid,challengeId:c.data.id,code:code})}).then(function(v){if(v.error)throw v.error;return v})}
+function mfaErr(e){var m=(e&&e.message)||String(e);return /invalid|code|totp/i.test(m)?"الرمز غير صحيح أو انتهت مدته. اكتب الرمز الحالي من التطبيق وحاول مرة ثانية.":"تعذّر التحقق: "+m}
+root.addEventListener("submit",function(e){if(!e.target||e.target.id!=="mfaF")return;e.preventDefault();e.stopImmediatePropagation();var p=MFA.pend;if(!p||MFA.busy)return;
+  var code=digits(document.getElementById("mfaCode").value).replace(/\D/g,""),dv=document.getElementById("mfaDev");if(dv)p.fid=dv.value;
+  if(!/^\d{6}$/.test(code)){MFA.msg="الرمز لازم يكون 6 أرقام.";render();return}
+  MFA.busy=true;MFA.msg="";render();
+  mfaVerify(p.fid,code).then(function(){MFA.pend=null;MFA.busy=false;booting=true;render();return enterStaff0(p.user,p.name)}).then(function(){booting=false;render()},function(e){booting=false;MFA.busy=false;if(MFA.pend)MFA.msg=mfaErr(e);else{ui.msg="تعذّر الدخول: "+((e&&e.message)||e);ui.msgOk=false}render()})},true);
+document.addEventListener("click",function(e){var t=e.target;if(t&&t.id==="mfaOut"){sb.auth.signOut().then(function(){location.reload()})}});
+
+/* «الأمان» page: enroll / verify / remove TOTP devices (max 2) */
+TITLES.security="الأمان";
+function secBtn(){return '<button data-tab="security" aria-current="'+(view==="security")+'">الأمان<small>Security</small></button>'}
+function secLoad(){MFA.factors="loading";sb.auth.mfa.listFactors().then(function(r){MFA.factors=r.error?{err:r.error.message,all:[]}:{all:(r.data&&r.data.all)||[]};render()})}
+function vSec(){if(!MFA.factors){secLoad()}if(!MFA.factors||MFA.factors==="loading")return '<section class="panel"><p class="hint" style="margin:0">جارٍ التحميل…</p></section>';
+  var all=MFA.factors.all.filter(function(f){return f.factor_type==="totp"}),ver=all.filter(function(f){return f.status==="verified"}),en=MFA.enr;
+  return '<section class="panel"><div class="stmthead"><h2>الدخول بخطوتين</h2></div>'+(MFA.factors.err?'<div class="note">تعذّر التحميل: '+esc(MFA.factors.err)+'</div>':'')+
+    '<p class="hint">عند تفعيله يُطلب بعد كلمة المرور رمز من تطبيق مصادقة (Google Authenticator أو Microsoft Authenticator). سجّل جهازين حتى لا تفقد الدخول إذا ضاع جوال، لأنه لا توجد رموز استرداد.</p>'+
+    '<div class="tbl"><table><thead><tr><th>الجهاز</th><th>تاريخ التسجيل</th><th></th></tr></thead><tbody>'+(ver.map(function(f){return '<tr><td>'+esc(f.friendly_name||"جهاز")+'</td><td class="num">'+esc(String(f.created_at||"").slice(0,10))+'</td><td><button class="btn sm" data-mfadel="'+esc(f.id)+'" style="color:var(--bad)">حذف</button></td></tr>'}).join("")||'<tr><td class="empty" colspan="3">الدخول بخطوتين غير مفعّل.</td></tr>')+'</tbody></table></div>'+
+    (en?'<div class="panel" style="background:var(--sunk);box-shadow:none;margin-top:12px"><h2>امسح الرمز بالتطبيق</h2><img src="'+esc(en.qr)+'" alt="QR" style="width:200px;height:200px;background:#fff;padding:8px;border-radius:8px"><p class="hint">أو اكتب المفتاح يدوياً: <b class="num" style="user-select:all;letter-spacing:1px">'+esc(en.secret)+'</b></p>'+
+      '<form id="mfaEnF"><input id="mfaEnCode" inputmode="numeric" maxlength="6" placeholder="الرمز من التطبيق" style="font-size:18px;letter-spacing:4px;text-align:center"> <button class="btn pri">تأكيد التفعيل</button> <button type="button" class="btn" data-mfacancel="1">إلغاء</button></form></div>'
+     :(ver.length<2?'<div class="row" style="margin-top:12px"><button class="btn pri" data-mfaadd="1">'+(ver.length?"تسجيل جهاز ثانٍ":"تفعيل الدخول بخطوتين")+'</button></div>':'<p class="hint" style="margin-top:12px">مسجّل جهازان (الحد الأقصى). احذف جهازاً لتسجيل غيره.</p>'))+
+    (MFA.emsg?'<p style="margin:10px 0 0;color:'+(MFA.eok?"var(--ok,#16a34a)":"var(--bad)")+'">'+esc(MFA.emsg)+'</p>':'')+'</section>'}
+function secMsg(t,ok){MFA.emsg=t;MFA.eok=!!ok;render()}
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-mfaadd],[data-mfadel],[data-mfacancel]");if(!t)return;var d=t.dataset;
+  if(d.mfaadd){var stale=(MFA.factors.all||[]).filter(function(f){return f.factor_type==="totp"&&f.status!=="verified"});
+    Promise.all(stale.map(function(f){return sb.auth.mfa.unenroll({factorId:f.id})})).then(function(){var n=(MFA.factors.all||[]).filter(function(f){return f.status==="verified"}).length+1;
+      return sb.auth.mfa.enroll({factorType:"totp",friendlyName:"جهاز "+n+" - "+new Date().toISOString().slice(0,16).replace("T"," ")})}).then(function(r){if(r.error)throw r.error;MFA.enr={id:r.data.id,qr:r.data.totp.qr_code,secret:r.data.totp.secret};secMsg("")}).catch(function(x){secMsg("تعذّر بدء التفعيل: "+((x&&x.message)||x))});return}
+  if(d.mfacancel){var id=MFA.enr&&MFA.enr.id;MFA.enr=null;(id?sb.auth.mfa.unenroll({factorId:id}):Promise.resolve()).then(function(){MFA.factors=null;secMsg("")});return}
+  if(d.mfadel){if(!confirm("حذف هذا الجهاز من الدخول بخطوتين؟"))return;sb.auth.mfa.unenroll({factorId:d.mfadel}).then(function(r){if(r.error)throw r.error;MFA.factors=null;return sb.auth.refreshSession()}).then(function(){secMsg("تم حذف الجهاز.",true)}).catch(function(x){secMsg("تعذّر الحذف: "+((x&&x.message)||x))})}});
+root.addEventListener("submit",function(e){if(!e.target||e.target.id!=="mfaEnF")return;e.preventDefault();e.stopImmediatePropagation();var en=MFA.enr;if(!en)return;
+  var code=digits(document.getElementById("mfaEnCode").value).replace(/\D/g,"");if(!/^\d{6}$/.test(code))return secMsg("الرمز لازم يكون 6 أرقام.");
+  mfaVerify(en.id,code).then(function(){MFA.enr=null;MFA.factors=null;secMsg("تم التفعيل. سيُطلب الرمز في كل دخول قادم.",true)}).catch(function(x){secMsg(mfaErr(x))})},true);
+
+function enterStaff0(user,name){
   myUid=user.id;
   return sb.from("staff").select("name,role,perms,expires_at,session_min,welcome").eq("user_id",user.id).maybeSingle().then(function(r){
     if(r.data)return r.data;
@@ -2384,13 +2433,13 @@ side=function(){var h=_sideOps();if(!isAdmin)return h;
   var hire=ops.match(/<button data-tab="hire"[^]*?<\/button>/);if(hire)ops=ops.replace(hire[0],"");
   /* fadhel 2026-12-12: «تفاصيل الراتب» moved to قسم الحسابات */
   var sal=ops.match(/<button data-tab="salary"[^]*?<\/button>/);if(sal)ops=ops.replace(sal[0],"");
-  var c=flSecs(),fl=view.indexOf("fl_")===0||view.indexOf("hr_")===0||view.indexOf("acc_")===0||view==="hire"||view==="salary"||view==="docs",oOpen=fl?c.ops===true:c.ops!==false,fOpen=fl?c.fleet!==false:c.fleet!==false;
+  var c=flSecs(),fl=view.indexOf("fl_")===0||view.indexOf("hr_")===0||view.indexOf("acc_")===0||view==="hire"||view==="salary"||view==="docs"||view==="security",oOpen=fl?c.ops===true:c.ops!==false,fOpen=fl?c.fleet!==false:c.fleet!==false;
   var mb=function(m){return '<button data-tab="'+m[0]+'" aria-current="'+(view===m[0])+'">'+m[1]+'<small>'+m[2]+'</small></button>'};
   var sec=function(k,ar,en,open,body){return '<button class="sec" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+' <small>'+en+'</small><i>▾</i></button><div class="secb"'+(open?'':' hidden')+'>'+body+'</div>'};
   /* fadhel 2026-12-10: each company group inside «قسم التشغيل» folds open/closed by its heading (keys g_hs/g_jz/g_ch in hs_sec) */
   var grp=function(k,ar,here,body){var open=c[k]!==false;return '<button class="sub" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+'<i>▾</i></button><div class="grpb"'+(open?'':' hidden')+'>'+body+'</div>'};
   ops=grp("g_hs","متابعة تطبيق هنقرستيشن",!fl&&view!=="jz"&&view!=="ch",ops)+grp("g_jz","متابعة تطبيق جاهز",view==="jz",mb(["jz","حسابات جاهز","Jahez Accounts"]))+grp("g_ch","متابعة تطبيق ذا شيفز",view==="ch",mb(["ch","حسابات ذا شيفز","The Chefs Accounts"]));
-  return h.slice(0,i)+sec("ops","قسم التشغيل","Operations",oOpen,ops)+sec("fleet","قسم الأسطول","Fleet",fOpen,FL_VIEWS.map(mb).join(""))+sec("hr","قسم الموارد البشرية","Human Resources",c.hr!==false,HR_VIEWS.map(mb).join("")+(hire?hire[0]:""))+sec("acc","قسم الحسابات","Accounts",c.acc!==false,(sal?sal[0]:"")+ACC_VIEWS.map(mb).join(""))+'<hr>'+docsBtn()+(perm?perm[0]:"")+h.slice(out)};
+  return h.slice(0,i)+sec("ops","قسم التشغيل","Operations",oOpen,ops)+sec("fleet","قسم الأسطول","Fleet",fOpen,FL_VIEWS.map(mb).join(""))+sec("hr","قسم الموارد البشرية","Human Resources",c.hr!==false,HR_VIEWS.map(mb).join("")+(hire?hire[0]:""))+sec("acc","قسم الحسابات","Accounts",c.acc!==false,(sal?sal[0]:"")+ACC_VIEWS.map(mb).join(""))+'<hr>'+docsBtn()+secBtn()+(perm?perm[0]:"")+h.slice(out)};
 
 
 /* ===== مناديب جاهز / مناديب ذا شيفز (fadhel 2026-12-10): account registers inside «قسم التشغيل». Admin only. ===== */
