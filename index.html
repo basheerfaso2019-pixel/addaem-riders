@@ -1692,8 +1692,8 @@ function vData(){
   var all=courierIds(),noIq=all.filter(function(id){return !(data.couriers[id]&&data.couriers[id].h)});
   var ups=ui.upload||[],prev="";
   if(ups.length){prev='<div class="panel" style="background:var(--sunk);box-shadow:none;margin-top:12px"><h2>معاينة الملفات</h2><div class="tbl" style="box-shadow:none;margin-block:8px 12px"><table><thead><tr><th>الملف</th><th>النوع</th><th>الصفوف</th><th>التاريخ</th><th>ملاحظات</th></tr></thead><tbody>'+
-    ups.map(function(u){var dt=u.type==="quality"?(u.month||"—"):u.from?(u.from===u.to?u.from:u.from+" ← "+u.to):"—";var notes=[];if(u.skippedToday)notes.push('استُبعد '+u.skippedToday+' صف من اليوم الحالي');if(u.bad)notes.push(u.bad+' صف بدون ID أو تاريخ');if(u.missing&&u.missing.length)notes.push('⚠ عمود غير موجود في الملف: '+u.missing.join("، ")+' (سيُحفظ فارغاً)');if(u.multiDay)notes.push('الملف يغطي أكثر من يوم ولن يُحفظ. صدّره ليوم واحد');
-      return '<tr><td class="s">'+esc(u.file)+'</td><td>'+FTYPES[u.type]+'</td><td>'+N(u.rows,0)+'</td><td class="num">'+esc(dt)+'</td><td class="s" style="white-space:normal;color:'+(u.multiDay||(u.missing&&u.missing.length)?"var(--bad)":"var(--muted)")+'">'+esc(notes.join("، ")||"—")+'</td></tr>'}).join("")+'</tbody></table></div>'+
+    ups.map(function(u){var dt=u.type==="quality"?(u.month||"—"):u.from?(u.from===u.to?u.from:u.from+" ← "+u.to):"—";var notes=[];if(u.skippedToday)notes.push('استُبعد '+u.skippedToday+' صف من اليوم الحالي');if(u.bad)notes.push(u.bad+' صف بدون ID أو تاريخ');if(u.tot)notes.push('المناديب: '+fmt(u.tot.r,0)+' · مجموع الساعات الفعلية: '+fmt(u.tot.h,2)+' · مجموع الطلبات: '+fmt(u.tot.o,0));if(u.missing&&u.missing.length)notes.push('⛔ عمود غير موجود في الملف: '+u.missing.join("، ")+' — لن يُسمح بالحفظ');if(u.empty&&u.empty.length)notes.push('⚠ عمود موجود لكن كل قيمه فارغة: '+u.empty.join("، ")+' — يحتاج تأكيداً قبل الحفظ');if(u.multiDay)notes.push('الملف يغطي أكثر من يوم ولن يُحفظ. صدّره ليوم واحد');
+      return '<tr><td class="s">'+esc(u.file)+'</td><td>'+FTYPES[u.type]+'</td><td>'+N(u.rows,0)+'</td><td class="num">'+esc(dt)+'</td><td class="s" style="white-space:normal;color:'+(u.multiDay||(u.missing&&u.missing.length)||(u.empty&&u.empty.length)?"var(--bad)":"var(--muted)")+'">'+esc(notes.join("، ")||"—")+'</td></tr>'}).join("")+'</tbody></table></div>'+
     '<p class="hint">البيانات الجديدة تستبدل نفس الأيام والمناديب، وباقي البيانات تبقى.</p>'+
     '<div class="row"><button class="btn pri" id="applyUp"'+(ui.busy?" disabled":"")+'>اعتماد وحفظ</button><button class="btn" id="cancelUp">إلغاء</button></div></div>';}
   return '<section class="panel"><h2>رفع تقارير هنقرستيشن</h2><p class="hint">من تقرير 3PL Report صدّر الجداول بصيغة CSV وارفعها هنا مرة واحدة. تعرف اللوحة نوع كل ملف من أعمدته. صفوف اليوم الحالي تُستبعد تلقائياً.</p>'+
@@ -1793,13 +1793,19 @@ function cell(r,i){return i<0?null:r[i]}
 function normPh(v){var s=digits(v).trim().replace(/\.0$/,"").replace(/\D/g,"");if(s.slice(0,3)==="966")s=s.slice(3);s=s.replace(/^0+/,"");return /^5\d{8}$/.test(s)?"966"+s:""}
 /* fadhel 2026-12-13: «Actual Working Hours» -> actual_hours (never the new «Avg. Working Hours/ Day» column) */
 function PF_AC(x){return x==="actual working hours"||(x.indexOf("actual working")>=0&&x.indexOf("avg")<0&&x.indexOf("average")<0)}
-var PF_REQ=[["Completed Deliveries",eq("completed deliveries","completed","orders")],["Planned Hours",has("planned")],["Actual Working Hours",PF_AC],["Shifts",eq("# shifts","shifts","shifts done")]];
+/* fadhel 2026-12-14: every column the perf parser reads must be in the file (missing = save blocked); all-empty column = explicit confirm */
+var PF_REQ=[["City Name",eq("city name","city","المدينة")],["Contract Name",eq("contract name","contract","العقد")],
+  ["Shifts",eq("# shifts","shifts","shifts done")],["Planned Hours",has("planned")],["Actual Working Hours",PF_AC],["Break Hours",eq("break hours")],["Acceptance Rate",eq("acceptance rate")],["Contact Rate",eq("contact rate")],
+  ["No Shows",eq("no shows")],["Notified Deliveries",eq("notified deliveries")],["Completed Deliveries",eq("completed deliveries","completed","orders")],["Accepted Deliveries",eq("accepted deliveries")],["Stacked Deliveries",eq("stacked deliveries")],
+  ["Attendance Rate",eq("attendance rate")],["Lost Hours",eq("lost hours")],["Cancelled Deliveries",eq("cancelled deliveries")],["Declined Deliveries",eq("declined deliveries")],["Batch Number",eq("batch number","batch")],["Error Codes",eq("error codes","error code")]];
 function parseRows(rows,fallbackDate){
   var fz=parseFuel(rows);if(fz)return fz;
   var hi=-1,type=null;for(var k=0;k<Math.min(rows.length,30);k++){type=detect(rows[k]);if(type){hi=k;break}}
   if(hi<0)throw new Error("cols");
   var h=rows[hi],I=idCol(h),out={type:type,days:{},people:{},quality:{},rows:0,bad:0,skippedToday:0,multiDay:false};
-  if(type==="perf")out.missing=PF_REQ.filter(function(q){return col(h,q[1])<0}).map(function(q){return q[0]});
+  if(type==="perf"){out.missing=PF_REQ.filter(function(q){return col(h,q[1])<0}).map(function(q){return q[0]});
+    var body=rows.slice(hi+1).filter(function(rr){return rr.some(function(x){return String(x).trim()})});
+    out.empty=PF_REQ.filter(function(q){var i=col(h,q[1]);return i>=0&&q[0]!=="Error Codes"&&body.length&&!body.some(function(rr){var v=rr[i];return v!=null&&String(v).trim()!==""})}).map(function(q){return q[0]})}
   var C={date:col(h,function(x){return (x.indexOf("date")>=0||x==="التاريخ")&&x.indexOf("update")<0}),ci:col(h,function(x){return x==="city name"||x==="city"||x==="المدينة"}),co:col(h,function(x){return x==="contract name"||x==="contract"||x==="العقد"}),
     name:col(h,eq("name","rider name","الاسم","الأسم","اسم المندوب")),iq:col(h,function(x){return /iqama|residency|الإقامة|الاقامة|هوية/.test(x)}),ph:col(h,function(x){return /جوال|جـوال|phone|mobile|الهاتف/.test(x.replace(/ـ/g,""))}),cat:col(h,function(x){return /^(فئ|الفئ|category)/i.test(String(x).trim())})};
   function person(id){return out.people[id]||(out.people[id]={})}
@@ -1830,6 +1836,7 @@ function parseRows(rows,fallbackDate){
     x[AD]=n(eq("accepted deliveries"));x[ST]=n(eq("stacked deliveries"));x[ATT]=rt(eq("attendance rate"));x[LH]=hr(eq("lost hours"));x[CA]=n(eq("cancelled deliveries"));x[DE]=n(eq("declined deliveries"));
     var vi=col(h,eq("vehicle name","vehicle"));if(vi>=0)p.v=String(r[vi]).trim();var tg=col(h,eq("tga status"));if(tg>=0)p.tga=String(r[tg]).trim();var eci=col(h,eq("error codes","error code"));if(eci>=0)x[EC]=ecJoin(x[EC],r[eci]);var bti=col(h,eq("batch number","batch"));if(bti>=0&&String(r[bti]).trim()!==""&&!isNaN(+r[bti]))x[BT]=+r[bti];
     out.rows++});
+  if(type==="perf"){var tr={},th=0,to=0;Object.keys(out.days).forEach(function(d){var o=out.days[d];Object.keys(o).forEach(function(id){tr[id]=1;th+=+o[id][AHR]||0;to+=+o[id][CP]||0})});out.tot={r:Object.keys(tr).length,h:Math.round(th*100)/100,o:to}}
   var ds=Object.keys(out.days).sort();out.dayCount=ds.length;out.from=ds[0];out.to=ds[ds.length-1];out.ids=Object.keys(out.people).length;
   return out;
 }
@@ -2039,7 +2046,9 @@ root.addEventListener("click",function(e){
     work(Promise.all([sb.from("daily").delete().gte("day","1900-01-01"),sb.from("quality").delete().neq("month",""),sb.from("wallet").delete().neq("rider_id","")]).then(function(rs){rs.forEach(function(r){if(r.error)throw r.error})}),"تم حذف بيانات الأداء. أسماء المناديب وأرقام الإقامة باقية.");return}
   if(t.id==="saveName"){var nm=document.getElementById("cname").value.trim();if(!nm)return;
     work(sb.from("settings").upsert({key:"company",value:nm}).then(function(r){if(r.error)throw r.error}),"تم حفظ الاسم.");return}
-  if(t.id==="applyUp"){var up=ui.upload;if(!up||!up.length)return;var multi=up.filter(function(u){return u.type==="perf"&&u.multiDay});up=up.filter(function(u){return !(u.type==="perf"&&u.multiDay)});ui.upload=null;if(!up.length){ui.msgOk=false;ui.msg="لم يُحفظ شيء: تقرير الأداء يغطي أكثر من يوم. صدّره من هنقرستيشن ليوم واحد فقط ثم ارفعه مع اختيار نفس التاريخ.";render();return}var swDays={};up.forEach(function(u){Object.keys(u.days||{}).forEach(function(d){swDays[d]=1})});SWLIFT=[];var m0=multi.length?"تم حفظ باقي الملفات. تقرير الأداء لم يُحفظ لأنه يغطي أكثر من يوم، صدّره ليوم واحد.":"تم حفظ البيانات.";work(applyUpload(up),function(){return m0+swaUpMsg(swDays)});return}
+  if(t.id==="applyUp"){var up=ui.upload;if(!up||!up.length)return;
+    var miss=up.filter(function(u){return u.type==="perf"&&u.missing&&u.missing.length});if(miss.length){ui.msgOk=false;ui.msg="لم يُحفظ شيء: ملف الأداء ينقصه عمود: "+miss.map(function(u){return u.missing.join("، ")}).join("، ")+". صدّر التقرير كاملاً من هنقرستيشن ثم ارفعه.";render();return}
+    var emp=up.filter(function(u){return u.type==="perf"&&u.empty&&u.empty.length});if(emp.length&&!confirm("تنبيه: هذه الأعمدة موجودة في ملف الأداء لكن كل قيمها فارغة:\n"+emp.map(function(u){return u.empty.join("، ")}).join("\n")+"\n\nستُحفظ فارغة. هل تريد المتابعة والحفظ؟"))return;var multi=up.filter(function(u){return u.type==="perf"&&u.multiDay});up=up.filter(function(u){return !(u.type==="perf"&&u.multiDay)});ui.upload=null;if(!up.length){ui.msgOk=false;ui.msg="لم يُحفظ شيء: تقرير الأداء يغطي أكثر من يوم. صدّره من هنقرستيشن ليوم واحد فقط ثم ارفعه مع اختيار نفس التاريخ.";render();return}var swDays={};up.forEach(function(u){Object.keys(u.days||{}).forEach(function(d){swDays[d]=1})});SWLIFT=[];var m0=multi.length?"تم حفظ باقي الملفات. تقرير الأداء لم يُحفظ لأنه يغطي أكثر من يوم، صدّره ليوم واحد.":"تم حفظ البيانات.";work(applyUpload(up),function(){return m0+swaUpMsg(swDays)});return}
   if(t.id==="saveRoster"){var ro=ui.roster;ui.roster=null;
     work(sb.rpc("set_riders",{p_rows:Object.keys(ro).map(function(id){return{id:id,name:ro[id].n||"",iqama:ro[id].iq}})}).then(function(r){if(r.error)throw r.error}),"تم حفظ أرقام الإقامة.");return}
 });
