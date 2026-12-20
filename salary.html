@@ -124,7 +124,7 @@ button.lng{background:#fff;color:var(--brand);padding:5px 16px}button.lng[aria-p
   </section>
 </div>
 
-<script src="salary-core.js?v=20261119g"></script>
+<script src="salary-core.js?v=20261220c"></script>
 <script>
 (function(){
 "use strict";
@@ -171,15 +171,18 @@ function useUrl(url,msg){var im=new Image();im.onload=function(){
 var PDFJS_URL="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",PDFW_URL="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",pdfP=null;
 function loadPdf(){if(!pdfP)pdfP=new Promise(function(ok,no){if(window.pdfjsLib)return ok(window.pdfjsLib);var s=document.createElement("script");s.src=PDFJS_URL;s.onload=function(){window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFW_URL;ok(window.pdfjsLib)};s.onerror=function(){pdfP=null;no(new Error("pdf"))};document.head.appendChild(s)});return pdfP}
 function isPdf(f){return f&&(f.type==="application/pdf"||/\.pdf$/i.test(f.name||""))}
-function setPdf(file){st("جارٍ فتح ملف PDF…");$("#read").disabled=true;
+var PDFTXT=null;
+function setPdf(file){PDFTXT=null;st("جارٍ فتح ملف PDF…");$("#read").disabled=true;
   file.arrayBuffer().then(function(buf){return loadPdf().then(function(lib){return lib.getDocument({data:buf}).promise})}).then(function(doc){
     var n=Math.min(doc.numPages,3),pages=[];
     function one(i){return doc.getPage(i).then(function(pg){var v0=pg.getViewport({scale:1}),sc=Math.min(3,2200/v0.width),v=pg.getViewport({scale:sc}),c=document.createElement("canvas");c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);return pg.render({canvasContext:x,viewport:v}).promise.then(function(){pages.push(c)})})}
     var ch=Promise.resolve();for(var i=1;i<=n;i++)(function(i){ch=ch.then(function(){return one(i)})})(i);
+    var txt=[];var tc=Promise.resolve();for(var j=1;j<=n;j++)(function(j){tc=tc.then(function(){return doc.getPage(j).then(function(pg){var v=pg.getViewport({scale:1});return pg.getTextContent().then(function(t){var off=txt.off||0;t.items.forEach(function(i){txt.push({s:i.str,x:i.transform[4],y:off+v.height-i.transform[5],w:i.width})});txt.off=off+v.height})})})})(j);
+    ch=ch.then(function(){return tc}).then(function(){PDFTXT=txt.length?txt:null});
     return ch.then(function(){var W=Math.max.apply(null,pages.map(function(c){return c.width})),H=pages.reduce(function(a,c){return a+c.height},0),o=document.createElement("canvas");o.width=W;o.height=H;var x=o.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,W,H);var y=0;pages.forEach(function(c){x.drawImage(c,0,y);y+=c.height});
       useUrl(o.toDataURL("image/png"),"ملف PDF جاهز"+(doc.numPages>3?" (أول 3 صفحات من "+doc.numPages+")":"")+"، اضغط «قراءة الصورة»")})
   }).catch(function(){st("تعذّر فتح ملف PDF، تأكد أنه غير محمي بكلمة مرور أو جرّب صورة")})}
-function setImg(file){if(!file)return;if(isPdf(file))return setPdf(file);if(!/^image\//.test(file.type))return st("الملف يجب أن يكون صورة أو PDF");
+function setImg(file){if(!file)return;if(isPdf(file))return setPdf(file);PDFTXT=null;if(!/^image\//.test(file.type))return st("الملف يجب أن يكون صورة أو PDF");
   var fr=new FileReader();fr.onload=function(){useUrl(fr.result)};fr.readAsDataURL(file)}
 var drop=$("#drop");
 $("#file").onchange=function(e){setImg(e.target.files[0])};
@@ -187,7 +190,12 @@ drop.ondragover=function(e){e.preventDefault();drop.classList.add("on")};drop.on
 drop.ondrop=function(e){e.preventDefault();drop.classList.remove("on");setImg(e.dataTransfer.files[0])};
 document.addEventListener("paste",function(e){var it=(e.clipboardData||{}).items||[];for(var i=0;i<it.length;i++)if(it[i].type.indexOf("image")===0){setImg(it[i].getAsFile());e.preventDefault();return}});
 
-$("#read").onclick=function(){if(!SRC)return;var b=this;b.disabled=true;st("تجهيز أداة القراءة… (أول مرة قد تأخذ دقيقة لتحميلها)");
+$("#read").onclick=function(){if(!SRC)return;var b=this;
+  /* a PDF with its own text: take the exact numbers from it (no picture reading) */
+  var P=PDFTXT&&C.pdfStatement(PDFTXT);
+  if(P&&P.rows.length){$("#mName").value=P.name||"";$("#mIq").value=P.iqama||"";setRows(P.rows);var T=P.totals,ok=!P.bad&&(!T||(T.debit&&T.credit&&T.balance));
+    st("تمت قراءة "+P.rows.length+" سطر من نص ملف PDF مباشرة (أرقام مطابقة للملف 100%)"+(P.bad?". ⚠ "+P.bad+" سطر لا يطابق تسلسل الرصيد (باللون الأحمر)":"")+(T?(T.debit&&T.credit&&T.balance?". ✓ المجاميع تطابق «إجمالي الحساب»":". ⚠ المجاميع لا تطابق «إجمالي الحساب»"):""),ok?"ok":"err");calc();return}
+  b.disabled=true;st("تجهيز أداة القراءة… (أول مرة قد تأخذ دقيقة لتحميلها)");
   SRC=makeSrc(IMEL,{x:0,y:0,w:IMEL.width,h:IMEL.height});var WW;workers().then(function(W){WW=W;st("تحديد جدول الكشف في الصورة…");return locate(W)}).then(function(r){
     if(r&&(r.w<IMEL.width*.92||r.h<IMEL.height*.92))SRC=makeSrc(IMEL,r);
     var W=WW;
@@ -248,6 +256,7 @@ function monEn(m){m=C.norm(m||"");Object.keys(MON).forEach(function(a){m=m.repla
 function enLabel(it){if(it.en!=null&&it.en!=="")return it.en;if(FIX_EN[it.k])return FIX_EN[it.k];var l=C.norm(it.label||""),m;
   if(/دفعه مستلمه/.test(l)){m=l.match(/(\d{1,2}-\d{1,2}-\d{4})/);return "Salary payment received"+(m?" (transfer on "+m[1]+")":"")}
   if(/حادث/.test(l)){var n=(it.label||"").match(/HA\d+/i),d=l.match(/(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}-\d{1,2}-\d{4})/);return "Rider's share of accident"+(n?" no. "+n[0]:"")+(d?" ("+d[1]+")":"")}
+  if(/^سلفه/.test(l)){m=l.match(/(\d{1,2}-\d{1,2}-\d{4})/);return "Salary advance"+(m?" ("+m[1]+")":"")}
   if(/زيت/.test(l))return "Oil change";if(/سطحه|سطحة/.test(l))return "Tow truck";if(/تقرير/.test(l))return "Accident report printing";
   return it.label||""}
 function remDir(v,l){v=Math.round((+v||0)*100)/100;var en=l==="en";

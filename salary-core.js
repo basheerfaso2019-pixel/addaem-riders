@@ -22,7 +22,7 @@ var FIXED=[
   {k:"com",label:"عمولة الشركة",re:/عموله/},
   {k:"abs",label:"خصم عدم حضور وغياب",re:/غياب|عدم\s*حضور/},
   {k:"multi",label:"خصم الطلبات المتعددة",re:/متعدد/},
-  {k:"wal",label:"المحفظة",re:/محفظه/},
+  {k:"wal",label:"المحفظة",re:/محفظه|عهده\s*هنقر/},
   {k:"fuel",label:"البنزين",re:/بنزين|محروقات|وقود/},
   {k:"rent",label:"ايجار سيارة",re:/قسط\s*ايجار|ايجار\s*(ال)?سياره/}
 ];
@@ -52,11 +52,11 @@ function derive(rows,meta){
   var rev=ri>=0?rows[ri]:null,rd=rev?norm(rev.desc):"";
   if(rev){
     S.salary=r2(num(rev.credit));
-    var m=rd.match(/لشهر\s+([^\s\d(]+)\s*(\d{4})?/);if(m)S.month=(m[1]+(m[2]?" "+m[2]:"")).replace(/م$/,"");
-    if(S.month){/* restore spelling from the original line */var o=latin(rev.desc).match(/لشهر\s+([^\s\d(]+)\s*(\d{4})?/);if(o)S.month=(o[1]+(o[2]?" "+o[2]:"")).replace(/م$/,"")}
+    var m=rd.match(/شهر\s*([^\s\d(\-]+)\s*(\d{4})?/);if(m)S.month=(m[1]+(m[2]?" "+m[2]:"")).replace(/م$/,"");
+    if(S.month){/* restore spelling from the original line */var o=latin(rev.desc).match(/شهر\s*([^\s\d(\-]+)\s*(\d{4})?/);if(o)S.month=(o[1]+(o[2]?" "+o[2]:"")).replace(/م$/,"")}
     m=rd.match(/عدد\s*الطلبات\s*[(:\s]*\s*(\d+)/);if(m)S.orders=+m[1];
     m=rd.match(/المسا\S{1,3}\s*[(:\s]*\s*([\d.,]+)/)||rd.match(/مبلغ\s*\S+\s*[(:]\s*([\d.,]+)/);if(m)S.dist=r2(num(m[1]));
-    m=rd.match(/المستوي\s*[(:\s]*\s*([A-Fa-f])\b/);if(m)S.level=m[1].toUpperCase();
+    m=rd.match(/(?:المستوي|الفئه)\s*[(:\s]*\s*([A-Fa-f])(?![A-Za-z])/);if(m)S.level=m[1].toUpperCase();
   }
   var prev=0;for(var i=0;i<ri;i++)prev+=num(rows[i].debit)-num(rows[i].credit);
   var fx={};FIXED.forEach(function(f){fx[f.k]={k:f.k,label:f.label,v:0}});fx.prev.v=r2(prev);
@@ -64,6 +64,7 @@ function derive(rows,meta){
   rows.forEach(function(r,i){
     if(i<=ri)return;
     var d=norm(r.desc),v=r2(num(r.debit)-num(r.credit));if(!v)return;
+    if(/سلفه/.test(d)&&v>0){extras.push({k:"x",label:"سلفة بتاريخ "+(r.date||""),v:v});return}
     if(/^\s*تحويل|\sتحويل\s/.test(" "+d)&&v>0){extras.push({k:"x",label:"دفعة مستلمة من الراتب - تحويل بتاريخ "+(r.date||""),v:v});return}
     for(var j=1;j<FIXED.length;j++){if(FIXED[j].re.test(d)){fx[FIXED[j].k].v=r2(fx[FIXED[j].k].v+v);return}}
     extras.push({k:"x",label:cleanDesc(r.desc,S.name)||"بند آخر",v:v})});
@@ -229,6 +230,32 @@ function solve(rows,totals){
   return {rows:out,totals:T}}
 function fixDate(t){var d=latin(t).replace(/[^\d]/g,"");if(d.length===8)return d.slice(0,2)+"-"+d.slice(2,4)+"-"+d.slice(4);return latin(t).replace(/[^\d\-\/.:]/g,"").replace(/[.:\/]/g,"-")}
 
-var API={ocrStatement:ocrStatement,solve:solve,cands:cands,num:num,r2:r2,norm:norm,derive:derive,totals:totals,title:title,cleanDesc:cleanDesc,buildZip:buildZip,sheetXml:sheetXml,PROMPT:PROMPT,FIXED:FIXED};
+
+/* fadhel 2026-12-20: PDF statements carry their text, so read it exactly instead of guessing from a picture.
+   items: [{s,x,y,w}] (x from the left, y from the top, page units). Returns {rows,name,iqama,totals} or null when the page is not a statement table. */
+function pdfStatement(items){
+  items=(items||[]).filter(function(i){return i&&String(i.s).trim()}).map(function(i){return {s:latin(String(i.s)).trim(),x:i.x,y:i.y,w:i.w||0,cx:i.x+(i.w||0)/2}});
+  function hd(re){return items.filter(function(i){return re.test(i.s)})[0]}
+  var H={bal:hd(/^balance$/i),cre:hd(/^credit$/i),deb:hd(/^debit$/i),doc:hd(/^doc$/i),desc:hd(/^description$/i),ent:hd(/^entry/i),date:hd(/^date$/i)};
+  if(!H.bal||!H.cre||!H.deb||!H.date)return null;
+  var hy=Math.max(H.bal.y,H.cre.y,H.deb.y)+4,order=["bal","cre","deb","doc","desc","ent","date"].filter(function(k){return H[k]}),cut={};
+  /* column limits: half way between neighbouring header centres */
+  order.forEach(function(k,i){var c=H[k].cx,l=i?(H[order[i-1]].cx+c)/2:-1e9,r=i<order.length-1?(c+H[order[i+1]].cx)/2:1e9;cut[k]=[l,r]});
+  function inCol(k,i){var c=cut[k];return c&&i.cx>=c[0]&&i.cx<c[1]}
+  var tot=items.filter(function(i){return i.y>hy&&/total|اجمالي\s*الحساب|إجمالي\s*الحساب/i.test(i.s)}).sort(function(a,b){return a.y-b.y})[0],bottom=tot?tot.y-2:1e9;
+  var anchors=items.filter(function(i){return i.y>hy&&i.y<bottom&&inCol("date",i)&&/^\d{1,2}[-\/.]\d{1,2}[-\/.]\d{4}$/.test(i.s)}).sort(function(a,b){return a.y-b.y});
+  if(!anchors.length)return null;
+  var NUM=/^-?[\d.,]*\d[.,]\d\d$/;
+  function amt(list){var n=list.filter(function(i){return NUM.test(i.s)});return n.length?n.map(function(i){return i.s}).join(""):""}
+  var rows=anchors.map(function(a,k){var top=k?(anchors[k-1].y+a.y)/2:hy,bot=k<anchors.length-1?(a.y+anchors[k+1].y)/2:bottom,band=items.filter(function(i){return i.y>top&&i.y<=bot});
+    var desc=band.filter(function(i){return inCol("desc",i)||(inCol("ent",i)&&!/^\d+\/\d+$/.test(i.s))}).sort(function(p,q){return p.y-q.y||q.x-p.x}).map(function(i){return i.s}).join(" ").replace(/\s+/g," ").trim();
+    return {date:a.s.replace(/[\/.]/g,"-"),desc:desc,debit:amt(band.filter(function(i){return inCol("deb",i)})),credit:amt(band.filter(function(i){return inCol("cre",i)})),balance:amt(band.filter(function(i){return inCol("bal",i)}))}});
+  var name="",iqama="";items.forEach(function(i){if(name||i.y>hy)return;var m=i.s.match(/([\u0600-\u06FF][\u0600-\u06FF\s]{4,}?)\s*\/?\s*(\d{10})\s*\/?/);if(m){name=m[1].replace(/\s+/g," ").trim();iqama=m[2]}});
+  var T=null;if(tot){var tb=items.filter(function(i){return Math.abs(i.y-tot.y)<4});T={debit:amt(tb.filter(function(i){return inCol("deb",i)})),credit:amt(tb.filter(function(i){return inCol("cre",i)})),balance:amt(tb.filter(function(i){return inCol("bal",i)}))}}
+  /* check: each balance = previous + debit - credit, and the sums match the TOTAL line */
+  var b=0,sd=0,sc=0,bad=0;rows.forEach(function(r){var d=num(r.debit),c=num(r.credit);sd+=d;sc+=c;b=r2(b+d-c);if(r.balance!==""&&Math.abs(b-num(r.balance))>0.009){bad++;r.flag="bad";b=num(r.balance)}});
+  var ok=T?{debit:Math.abs(r2(sd)-num(T.debit))<0.01,credit:Math.abs(r2(sc)-num(T.credit))<0.01,balance:Math.abs(b-num(T.balance))<0.01}:null;
+  return {rows:rows,name:name,iqama:iqama,totals:ok,bad:bad}}
+var API={ocrStatement:ocrStatement,pdfStatement:pdfStatement,solve:solve,cands:cands,num:num,r2:r2,norm:norm,derive:derive,totals:totals,title:title,cleanDesc:cleanDesc,buildZip:buildZip,sheetXml:sheetXml,PROMPT:PROMPT,FIXED:FIXED};
 if(typeof module!=="undefined"&&module.exports)module.exports=API;else root.SALC=API;
 })(this);
