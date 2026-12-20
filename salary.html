@@ -75,9 +75,9 @@ button.lng{background:#fff;color:var(--brand);padding:5px 16px}button.lng[aria-p
   <p class="sub">ارفع صورة كشف حساب المندوب من النظام المحاسبي، فيُقرأ الكشف ويُعبّأ ملف «تفاصيل راتب» تلقائياً، ثم راجع وعدّل وحمّل ملف Excel.</p>
 
   <section class="card">
-    <h2><b>1</b> صورة كشف الحساب</h2>
+    <h2><b>1</b> صورة أو PDF كشف الحساب</h2>
     <div class="row" style="align-items:flex-start">
-      <label class="drop" id="drop">اسحب الصورة هنا، أو اضغط لاختيارها، أو الصقها (Ctrl+V)<input type="file" id="file" accept="image/*" hidden></label>
+      <label class="drop" id="drop">اسحب الصورة أو ملف PDF هنا، أو اضغط لاختياره، أو الصق صورة (Ctrl+V)<input type="file" id="file" accept="image/*,application/pdf,.pdf" hidden></label>
       <img id="prev" class="prev" alt="صورة الكشف">
     </div>
     <div class="row" style="margin-top:10px">
@@ -164,10 +164,23 @@ function locate(W){var src=SRC;
     return null})}
   return tryAt(1).then(function(r){return r||tryAt(2)})}
 
-function setImg(file){if(!file||!/^image\//.test(file.type))return;
-  var fr=new FileReader();fr.onload=function(){var im=new Image();im.onload=function(){
+function useUrl(url,msg){var im=new Image();im.onload=function(){
     IMEL=im;SRC=makeSrc(im,{x:0,y:0,w:im.width,h:im.height});
-    IMG=fr.result;var p=$("#prev");p.src=IMG;p.style.display="block";$("#read").disabled=false;st("الصورة جاهزة، اضغط «قراءة الصورة»")};im.src=fr.result};fr.readAsDataURL(file)}
+    IMG=url;var p=$("#prev");p.src=IMG;p.style.display="block";$("#read").disabled=false;st(msg||"الصورة جاهزة، اضغط «قراءة الصورة»")};im.src=url}
+/* fadhel 2026-12-20: PDF statements too. pdf.js (cdnjs) draws the pages (max 3, stacked) into one picture, then the same reading runs on it. */
+var PDFJS_URL="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",PDFW_URL="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",pdfP=null;
+function loadPdf(){if(!pdfP)pdfP=new Promise(function(ok,no){if(window.pdfjsLib)return ok(window.pdfjsLib);var s=document.createElement("script");s.src=PDFJS_URL;s.onload=function(){window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFW_URL;ok(window.pdfjsLib)};s.onerror=function(){pdfP=null;no(new Error("pdf"))};document.head.appendChild(s)});return pdfP}
+function isPdf(f){return f&&(f.type==="application/pdf"||/\.pdf$/i.test(f.name||""))}
+function setPdf(file){st("جارٍ فتح ملف PDF…");$("#read").disabled=true;
+  file.arrayBuffer().then(function(buf){return loadPdf().then(function(lib){return lib.getDocument({data:buf}).promise})}).then(function(doc){
+    var n=Math.min(doc.numPages,3),pages=[];
+    function one(i){return doc.getPage(i).then(function(pg){var v0=pg.getViewport({scale:1}),sc=Math.min(3,2200/v0.width),v=pg.getViewport({scale:sc}),c=document.createElement("canvas");c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);return pg.render({canvasContext:x,viewport:v}).promise.then(function(){pages.push(c)})})}
+    var ch=Promise.resolve();for(var i=1;i<=n;i++)(function(i){ch=ch.then(function(){return one(i)})})(i);
+    return ch.then(function(){var W=Math.max.apply(null,pages.map(function(c){return c.width})),H=pages.reduce(function(a,c){return a+c.height},0),o=document.createElement("canvas");o.width=W;o.height=H;var x=o.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,W,H);var y=0;pages.forEach(function(c){x.drawImage(c,0,y);y+=c.height});
+      useUrl(o.toDataURL("image/png"),"ملف PDF جاهز"+(doc.numPages>3?" (أول 3 صفحات من "+doc.numPages+")":"")+"، اضغط «قراءة الصورة»")})
+  }).catch(function(){st("تعذّر فتح ملف PDF، تأكد أنه غير محمي بكلمة مرور أو جرّب صورة")})}
+function setImg(file){if(!file)return;if(isPdf(file))return setPdf(file);if(!/^image\//.test(file.type))return st("الملف يجب أن يكون صورة أو PDF");
+  var fr=new FileReader();fr.onload=function(){useUrl(fr.result)};fr.readAsDataURL(file)}
 var drop=$("#drop");
 $("#file").onchange=function(e){setImg(e.target.files[0])};
 drop.ondragover=function(e){e.preventDefault();drop.classList.add("on")};drop.ondragleave=function(){drop.classList.remove("on")};
