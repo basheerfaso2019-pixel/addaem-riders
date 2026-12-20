@@ -121,6 +121,8 @@ button.lng{background:#fff;color:var(--brand);padding:5px 16px}button.lng[aria-p
     <div id="chk" class="chk" hidden></div>
     <div class="row" style="margin-bottom:8px"><span>لغة الملف:</span><button type="button" class="lng" data-l="ar" aria-pressed="true">عربي</button><button type="button" class="lng" data-l="en" aria-pressed="false">English</button></div>
     <div class="row"><button class="acc" id="png">⬇ تحميل صورة</button><button class="acc" id="pdf">⬇ تحميل PDF</button><span id="xst" class="st"></span></div>
+    <div class="row" style="margin-top:12px;align-items:flex-end"><label>جوال المندوب (واتساب)<input id="waPh" dir="ltr" placeholder="05xxxxxxxx" style="width:160px"></label><button class="acc" id="waSend" style="background:#25d366;border-color:#25d366">💬 إرسال واتساب</button><button class="ghost" id="waCopy">📋 نسخ الرسالة</button><span id="wst" class="st"></span></div>
+    <textarea id="waTxt" rows="12" style="width:100%;margin-top:8px;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--sunk)" dir="auto" readonly></textarea>
   </section>
 </div>
 
@@ -223,7 +225,7 @@ setRows([]);
 /* ---- salary details ---- */
 function calc(){S=C.derive(getRows(),{name:$("#mName").value,iqama:$("#mIq").value});
   $("#sName").value=S.name;$("#sMonth").value=S.month;$("#sOrders").value=S.orders;if(!S.level){try{var pg=window.parent&&window.parent.HS_GRADE&&window.parent.HS_GRADE(S.iqama,S.name,S.month);if(pg){S.level=pg;S.warn.push("الفئة "+pg+" أُخذت من جودة التوصيل في النظام لأنها لم تُقرأ من الكشف.")}}catch(e){}}$("#sLevel").value=S.level;$("#sDist").value=S.dist;$("#sSalary").value=S.salary||"";
-  drawItems();$("#outCard").hidden=false;if(S.warn.length)st(S.warn.join(" "),"err");$("#outCard").scrollIntoView({behavior:"smooth",block:"start"})}
+  $("#waPh").value="";drawItems();$("#outCard").hidden=false;setTimeout(waFill,0);if(S.warn.length)st(S.warn.join(" "),"err");$("#outCard").scrollIntoView({behavior:"smooth",block:"start"})}
 $("#calc").onclick=calc;
 function drawItems(){$("#items").innerHTML=S.items.map(function(it,i){var fixed=it.k!=="x";
   return '<tr><td class="lab"><input data-i="'+i+'" data-f="label" value="'+esc(it.label)+'"'+(fixed?' readonly':'')+'></td><td><input data-i="'+i+'" data-f="en" dir="ltr" value="'+esc(enLabel(it))+'"'+(fixed?' readonly':'')+'></td><td class="n"><input data-i="'+i+'" data-f="v" value="'+esc(it.v)+'"></td><td>'+(fixed?'':'<button class="del" data-i="'+i+'">✕</button>')+'</td></tr>'}).join("");sync()}
@@ -246,7 +248,7 @@ function money(v){return '<span dir="ltr">'+fmt(v)+'</span>'}
 /* ---- output language (عربي / English) ---- */
 var LNG="ar";try{LNG=localStorage.getItem("sal_lang")==="en"?"en":"ar"}catch(e){}
 function setLng(l){LNG=l;try{localStorage.setItem("sal_lang",l)}catch(e){}document.querySelectorAll("button.lng").forEach(function(b){b.setAttribute("aria-pressed",String(b.dataset.l===l))})}
-document.querySelectorAll("button.lng").forEach(function(b){b.onclick=function(){setLng(b.dataset.l)}});setLng(LNG);
+document.querySelectorAll("button.lng").forEach(function(b){b.onclick=function(){setLng(b.dataset.l);if(S)waFill()}});setLng(LNG);
 var TX={ar:{orders:"عدد الطلبات",grade:"الفئة /",dist:"المسافات /",sal:"الراتب /",sar:"ريال",sec:"مستحقات الشركه مع المديونية على المندوب",ded:"اجمالي الخصومات",sal2:"الراتب",file:"تفاصيل راتب",rider:"مندوب"},
   en:{orders:"Orders",grade:"Grade /",dist:"Distance /",sal:"Salary /",sar:"SAR",sec:"Company dues and rider's debts",ded:"Total deductions",sal2:"Salary",file:"Salary details",rider:"rider"}};
 var FIX_EN={prev:"Previous balance owed",com:"Company commission",abs:"Absence / no-show deduction",multi:"Multiple (stacked) orders deduction",wal:"HungerStation wallet",fuel:"Fuel",rent:"Car rent"};
@@ -289,6 +291,26 @@ function exportAs(kind,btn){if(!S)return;sync();
       var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=fname()+".png";document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1500);ok()},"image/png")})})
   }).then(function(){$("#xst").textContent="";done()},function(e){$("#xst").textContent="تعذّر إنشاء الملف ("+(e&&e.message||e)+")";done()})}
 $("#png").onclick=function(){exportAs("png",this)};
+
+/* ---- fadhel 2026-12-20: salary details as a WhatsApp message (send to the rider's phone, or copy) ---- */
+function waMsg(){if(!S)return "";sync();var l=LNG,en=l==="en",T=C.totals(S),R=remDir(T.rem,l),f=function(v){return fmt(v)},L=[];
+  L.push("*"+titleFor(l)+"*");
+  var h=[];if(S.orders!=="")h.push((en?"Orders: ":"عدد الطلبات: ")+S.orders);if(S.level)h.push((en?"Grade: ":"الفئة: ")+S.level);if(S.dist!==""&&S.dist!=null)h.push((en?"Distance: ":"المسافات: ")+f(S.dist));if(h.length)L.push(h.join(" | "));
+  L.push((en?"Salary: ":"الراتب: ")+f(T.salary)+(en?" SAR":" ريال"));L.push("");
+  L.push("*"+(en?TX.en.sec:TX.ar.sec)+"*");
+  S.items.forEach(function(it){var v=C.num(it.v);if(!v)return;L.push("• "+(en?enLabel(it):it.label)+": "+f(v))});
+  L.push("");L.push("*"+(en?TX.en.ded:TX.ar.ded)+":* "+f(T.ded));L.push("*"+(en?TX.en.sal2:TX.ar.sal2)+":* "+f(T.salary));
+  L.push("*"+R.t+": "+f(Math.abs(T.rem))+(en?" SAR":" ريال")+"*");if(R.s)L.push(R.s);
+  return L.join("\n")}
+function waPhone(){var p=String($("#waPh").value||"").replace(/[^\d]/g,"");if(/^05\d{8}$/.test(p))return "966"+p.slice(1);if(/^5\d{8}$/.test(p))return "966"+p;if(/^9665\d{8}$/.test(p))return p;return ""}
+function waFill(){if(!S)return;$("#waTxt").value=waMsg();if(!$("#waPh").value){try{var ph=window.parent&&window.parent.HS_PHONE&&window.parent.HS_PHONE(S.iqama,S.name);if(ph)$("#waPh").value=ph}catch(e){}}}
+function wst(t,c){var e=$("#wst");e.textContent=t;e.className="st"+(c?" "+c:"")}
+function waGuard(){var T=C.totals(S);if(S.endBal!=null&&Math.abs(T.rem-S.endBal)>=0.02)return confirm("تنبيه: المتبقي ("+fmt(T.rem)+") لا يطابق رصيد آخر سطر في الكشف ("+fmt(S.endBal)+"). هل تريد المتابعة؟");return true}
+$("#waCopy").onclick=function(){if(!S)return;waFill();if(!waGuard())return;var t=$("#waTxt").value;
+  (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(t):Promise.reject()).then(function(){wst("✓ تم نسخ الرسالة","ok")},function(){var a=$("#waTxt");a.removeAttribute("readonly");a.select();try{document.execCommand("copy");wst("✓ تم نسخ الرسالة","ok")}catch(e){wst("انسخ النص من المربع يدوياً","err")}a.setAttribute("readonly","")})};
+$("#waSend").onclick=function(){if(!S)return;waFill();var p=waPhone();if(!p){wst("اكتب جوال المندوب بصيغة 05xxxxxxxx","err");$("#waPh").focus();return}if(!waGuard())return;
+  window.open("https://wa.me/"+p+"?text="+encodeURIComponent($("#waTxt").value),"_blank","noopener");wst("تم فتح واتساب، اضغط إرسال هناك","ok")};
+var waT=null;$("#outCard").addEventListener("input",function(e){if(e.target.id==="waPh"||e.target.id==="waTxt")return;clearTimeout(waT);waT=setTimeout(function(){if(S)$("#waTxt").value=waMsg()},300)});
 $("#pdf").onclick=function(){exportAs("pdf",this)};
 
 })();
