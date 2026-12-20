@@ -58,16 +58,21 @@ function derive(rows,meta){
     m=rd.match(/المسا\S{1,3}\s*[(:\s]*\s*([\d.,]+)/)||rd.match(/مبلغ\s*\S+\s*[(:]\s*([\d.,]+)/);if(m)S.dist=r2(num(m[1]));
     m=rd.match(/(?:المستوي|الفئه)\s*[(:\s]*\s*([A-Fa-f])(?![A-Za-z])/);if(m)S.level=m[1].toUpperCase();
   }
-  var prev=0;for(var i=0;i<ri;i++)prev+=num(rows[i].debit)-num(rows[i].credit);
-  var fx={};FIXED.forEach(function(f){fx[f.k]={k:f.k,label:f.label,v:0}});fx.prev.v=r2(prev);
-  var extras=[];
+  /* fadhel 2026-12-20: every statement line gets its own line in the sheet (nothing summed), so the rider sees each advance / deduction.
+     Only the opening balance («رصيد أول الفترة») is «المتبقي عليك سابقا». */
+  var fx={};FIXED.forEach(function(f){fx[f.k]={k:f.k,label:f.label,v:0,n:0}});
+  var extras=[],OPEN=/رصيد\s*(اول|سابق|افتتاح)|افتتاحي/;
   rows.forEach(function(r,i){
-    if(i<=ri)return;
+    if(i===ri)return;
     var d=norm(r.desc),v=r2(num(r.debit)-num(r.credit));if(!v)return;
-    if(/سلفه/.test(d)&&v>0){extras.push({k:"x",label:"سلفة بتاريخ "+(r.date||""),v:v});return}
-    if(/^\s*تحويل|\sتحويل\s/.test(" "+d)&&v>0){extras.push({k:"x",label:"دفعة مستلمة من الراتب - تحويل بتاريخ "+(r.date||""),v:v});return}
-    for(var j=1;j<FIXED.length;j++){if(FIXED[j].re.test(d)){fx[FIXED[j].k].v=r2(fx[FIXED[j].k].v+v);return}}
-    extras.push({k:"x",label:cleanDesc(r.desc,S.name)||"بند آخر",v:v})});
+    if(i<ri&&(OPEN.test(d)||(!d.trim()&&i===0))){fx.prev.v=r2(fx.prev.v+v);return}
+    var dt=r.date?" بتاريخ "+r.date:"";
+    if(/سلفه/.test(d)&&v>0){extras.push({k:"x",label:"سلفة"+dt,v:v});return}
+    if(/^\s*تحويل|\sتحويل\s/.test(" "+d)&&v>0){extras.push({k:"x",label:"دفعة مستلمة من الراتب - تحويل"+dt,v:v});return}
+    for(var j=1;j<FIXED.length;j++){if(FIXED[j].re.test(d)){var f=fx[FIXED[j].k];
+      if(!f.n){f.v=v;f.n=1}else extras.push({k:"x",label:FIXED[j].label+dt,v:v});return}}
+    extras.push({k:"x",label:(cleanDesc(r.desc,S.name)||"بند آخر")+(i<ri&&dt&&!/\d{1,2}-\d{1,2}-\d{4}/.test(r.desc)?dt:""),v:v})});
+  FIXED.forEach(function(f){delete fx[f.k].n});
   S.items=FIXED.map(function(f){return fx[f.k]}).concat(extras);
   var last=rows.length?rows[rows.length-1]:null;
   if(last&&last.balance!==""&&last.balance!=null)S.endBal=r2(num(last.balance));
