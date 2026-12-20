@@ -1025,6 +1025,16 @@ function expArm(iso,sm){clearTimeout(EXPW.t);EXPW.sm=sm||null;var now=Date.now()
   if(end===Infinity)return;if(end<=now)return expKick(why);if(end-now<2147483000)EXPW.t=setTimeout(function(){expKick(why)},end-now+300)}
 /* re-read expiry and session length every 20s so a change by the manager applies without a re-login */
 function expWatch(uid,iso,sm){EXPW.uid=uid;expArm(iso,sm);clearInterval(EXPW.i);EXPW.i=setInterval(function(){sb.from("staff").select("expires_at,role,session_min").eq("user_id",uid).maybeSingle().then(function(r){if(r.error)return;if(!r.data)return expKick();if(r.data.role!=="admin")expArm(r.data.expires_at,r.data.session_min)})},20000)}
+/* fadhel 2026-12-20: «تفاصيل الراتب» asks for the rider's grade (A-F) of a month when the statement line does not show it.
+   Rider found by Iqama (rider_private) or exact name; month text like «نوفمبر 2026» or «2026-11». Returns "" when unknown. */
+var AR_MON=["يناير","فبراير","مارس","ابريل","مايو","يونيو","يوليو","اغسطس","سبتمبر","اكتوبر","نوفمبر","ديسمبر"];
+window.HS_GRADE=function(iq,name,mon){try{
+  var m=String(mon||"").replace(/[أإآ]/g,"ا").trim(),ym="",a=/(\d{4})-(\d{1,2})/.exec(m);
+  if(a)ym=a[1]+"-"+("0"+a[2]).slice(-2);else{var y=(/(\d{4})/.exec(m)||[])[1];AR_MON.forEach(function(n,i){if(m.indexOf(n)>=0&&y)ym=y+"-"+("0"+(i+1)).slice(-2)})}
+  if(!ym)return "";var id="",q=String(iq||"").replace(/\D/g,"");
+  if(q.length===10&&SHIQ&&SHIQ!=="loading")for(var k in SHIQ)if(String(SHIQ[k])===q){id=k;break}
+  if(!id&&name){var nn=String(name).replace(/\s+/g," ").trim();for(var c in data.couriers)if(data.couriers[c].n&&data.couriers[c].n.replace(/\s+/g," ").trim()===nn){id=c;break}}
+  var g=id&&data.couriers[id]&&data.couriers[id].q&&data.couriers[id].q[ym];return g&&/^[A-F]$/i.test(g.s)?g.s.toUpperCase():""}catch(e){return ""}};
 /* ---------- job application form ---------- */
 var HIRE={st:0,fr:null};
 function hireLoad(){if(HIRE.st)return;HIRE.st=1;
@@ -1041,10 +1051,10 @@ var SAL={fr:null};
 function salPos(){var s=document.getElementById("salSlot"),f=SAL.fr;
   if(!isAdmin){if(f){f.remove();SAL.fr=null}return}
   if(!s){if(f)f.style.display="none";return}
-  if(!f){f=SAL.fr=document.createElement("iframe");f.src="salary.html?v=20261220a";f.title="تفاصيل الراتب";f.className="hiref";document.body.appendChild(f)}
+  if(!f){f=SAL.fr=document.createElement("iframe");f.src="salary.html?v=20261220b";f.title="تفاصيل الراتب";f.className="hiref";document.body.appendChild(f)}
   var b=s.getBoundingClientRect();f.style.display="block";f.style.top=(b.top+window.scrollY)+"px";f.style.left=(b.left+window.scrollX)+"px";f.style.width=b.width+"px";f.style.height=b.height+"px"}
 setInterval(salPos,200);window.addEventListener("resize",salPos);
-function vSalary(){setTimeout(salPos,0);return '<div id="salSlot" class="hires"><p class="hint" style="padding:16px">جارٍ فتح الصفحة…</p></div>'}
+function vSalary(){cardIqLoad();setTimeout(salPos,0);return '<div id="salSlot" class="hires"><p class="hint" style="padding:16px">جارٍ فتح الصفحة…</p></div>'}
 /* ---------- daily watch list: category أ ---------- */
 var WA_DEF={sm:["w"],ks:["أ"],q:1,w:1,h:1,lp:0,tg:0,lo:0,lov:15,bt:0,bg:[],g:["E","F"],wv:300,hv:8},WA=(function(){var o={};try{o=JSON.parse(localStorage.getItem("hs_wa")||"{}")||{}}catch(e){}var r={};for(var k in WA_DEF)r[k]=o[k]!=null?o[k]:WA_DEF[k];if(o.ks==null&&o.k)r.ks=o.k==="*"?[]:[o.k];return JSON.parse(JSON.stringify(r))})(),WA_WAL=-Math.abs(+WA.wv||300),WA_HRS=+WA.hv||8;
 function waSave(){WA_WAL=-Math.abs(+WA.wv||0);WA_HRS=+WA.hv||0;try{localStorage.setItem("hs_wa",JSON.stringify(WA))}catch(e){}setTimeout(render,0)}

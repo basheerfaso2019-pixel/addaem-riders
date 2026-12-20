@@ -214,7 +214,7 @@ setRows([]);
 
 /* ---- salary details ---- */
 function calc(){S=C.derive(getRows(),{name:$("#mName").value,iqama:$("#mIq").value});
-  $("#sName").value=S.name;$("#sMonth").value=S.month;$("#sOrders").value=S.orders;$("#sLevel").value=S.level;$("#sDist").value=S.dist;$("#sSalary").value=S.salary||"";
+  $("#sName").value=S.name;$("#sMonth").value=S.month;$("#sOrders").value=S.orders;if(!S.level){try{var pg=window.parent&&window.parent.HS_GRADE&&window.parent.HS_GRADE(S.iqama,S.name,S.month);if(pg){S.level=pg;S.warn.push("الفئة "+pg+" أُخذت من جودة التوصيل في النظام لأنها لم تُقرأ من الكشف.")}}catch(e){}}$("#sLevel").value=S.level;$("#sDist").value=S.dist;$("#sSalary").value=S.salary||"";
   drawItems();$("#outCard").hidden=false;if(S.warn.length)st(S.warn.join(" "),"err");$("#outCard").scrollIntoView({behavior:"smooth",block:"start"})}
 $("#calc").onclick=calc;
 function drawItems(){$("#items").innerHTML=S.items.map(function(it,i){var fixed=it.k!=="x";
@@ -266,7 +266,10 @@ function sheetHtml(){var T=C.totals(S),l=LNG,x=TX[l],R=remDir(T.rem,l);
    '<tr class="t"><td class="l">'+ws(x.sal2)+'</td><td class="v">'+money(T.salary)+'</td></tr>'+
    '</table><div class="shR" style="border-color:'+R.c+';background:'+R.bg+'"><div class="shRl" style="color:'+R.c+'">'+ws(R.t)+'</div><div class="shRv" style="color:'+R.c+'">'+money(Math.abs(T.rem))+' '+ws(x.sar)+'</div><div class="shRs">'+ws(R.s)+'</div></div></div>'}
 function fname(){var l=LNG;return (TX[l].file+" - "+(nameFor(l)||TX[l].rider)+(S.month?" - "+(l==="en"?monEn(S.month):S.month):"")).replace(/[\\\/:*?"<>|]/g," ")}
-function exportAs(kind,btn){if(!S)return;sync();btn.disabled=true;$("#xst").textContent="جارٍ التجهيز…";
+function exportAs(kind,btn){if(!S)return;sync();
+  /* fadhel 2026-12-20: a sheet whose remainder does not match the statement's last balance is a misread; stop and say so before exporting */
+  var T0=C.totals(S);if(S.endBal!=null&&Math.abs(T0.rem-S.endBal)>=0.02&&!confirm("تنبيه: المتبقي ("+fmt(T0.rem)+") لا يطابق رصيد آخر سطر في الكشف ("+fmt(S.endBal)+")، الفرق "+fmt(T0.rem-S.endBal)+".\nغالباً أحد الأرقام قُرئ خطأ. راجع السطور الملونة قبل التصدير.\n\nهل تريد التصدير رغم ذلك؟"))return;
+  if(!String(S.level||"").trim()&&!confirm("الفئة (المستوى) فارغة. هل تريد التصدير بدونها؟"))return;btn.disabled=true;$("#xst").textContent="جارٍ التجهيز…";
   var box=document.createElement("div");box.id="shBox";box.innerHTML=sheetHtml();document.body.appendChild(box);var el=box.firstChild;
   var opt={margin:[10,10,10,10],filename:fname()+".pdf",image:{type:"jpeg",quality:0.98},html2canvas:{scale:2,backgroundColor:"#ffffff",useCORS:true,scrollX:0,scrollY:0},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"}};
   var sy=window.scrollY;window.scrollTo(0,0);
