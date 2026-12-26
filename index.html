@@ -374,6 +374,11 @@ function kpi(l,v,s){return '<div class="kpi"><span class="l">'+l+'</span><span c
 var MENU=[["overall","نظرة عامة","Overall View"],["daily","الأداء اليومي","Daily Performance"],["riders","أداء المناديب","Rider's Performance"],["top","أفضل المناديب","Top Riders Performance"],["shift","الورديات المجدولة","Scheduled Shift",1],["absence","غياب المناديب","Riders Absences"],["quality","تصنيف جودة التوصيل","Delivery Quality Segmentation"],["susp","المناديب الموقوفون","Suspension Riders"],["tga","مخالفات هيئة النقل","TGA Violations",1],["errors","رموز الأخطاء","Error Codes",1],["wallet","محفظة المندوب","Rider's Wallet"],["distance","المسافة المقطوعة","Distance"]];
 var TITLES={courier:"دخول المندوب",data:"رفع البيانات"};MENU.forEach(function(m){TITLES[m[0]]=m[1]});
 function canSee(v){return isAdmin||(!!staff&&(staff.p||[]).indexOf(v)>=0)}
+/* fadhel 2026-12-26: whole sections can be granted to employees in «الصلاحيات» */
+var SEC_PERMS=[["sec_fleet","قسم الأسطول"],["sec_hr","قسم الموارد البشرية"],["sec_acc","قسم الحسابات"]];
+function secOk(k){return isAdmin||(!!staff&&(staff.p||[]).indexOf(k)>=0)}
+function secOfView(v){return v.indexOf("fl_")===0?"sec_fleet":v.indexOf("hr_")===0?"sec_hr":(v.indexOf("acc_")===0||v==="salary")?"sec_acc":null}
+function secHome(k){return k==="sec_fleet"?"fl_home":k==="sec_hr"?"hr_home":k==="sec_acc"?"salary":k}
 function roleName(){return isAdmin?"مدير":staff?"موظف · "+staff.n:me?"مندوب":""}
 function side(){
   if(!isAdmin&&!staff)return "";
@@ -1427,7 +1432,7 @@ function vDistance(){
 }
 
 /* admin: roles */
-var PERMS=MENU.filter(function(m){return !m[3]});
+var PERMS=MENU.filter(function(m){return !m[3]}).concat(SEC_PERMS);
 var STAFF_DOMAIN="staff.example.com";
 function uname(e){e=String(e||"");return e.slice(-STAFF_DOMAIN.length-1)==="@"+STAFF_DOMAIN?e.slice(0,-STAFF_DOMAIN.length-1):e}
 function genPw(){var c="abcdefghjkmnpqrstuvwxyz23456789",a=new Uint32Array(10),o="";crypto.getRandomValues(a);for(var i=0;i<10;i++)o+=c[a[i]%c.length];return o}
@@ -1750,14 +1755,14 @@ function render(){
   if(booting){root.innerHTML='<div class="login" style="padding:60px 16px;text-align:center"><p class="hint">جارٍ التحميل…</p></div>';return}
   if(MFA.pend){root.innerHTML=mfaScreen();var mc=document.getElementById("mfaCode");if(mc)try{mc.focus()}catch(x){}return}
   if(!me&&!isAdmin&&!staff)view="courier";
-  var V={overall:vOverall,daily:vDaily,riders:vRiders,top:vTop,absence:vAbsence,wallet:vWallet,quality:vQuality,distance:vDistance,courier:vCourier,data:isAdmin&&vData,perm:isAdmin&&vPerm,sheet:isAdmin&&vSheet,cards:isAdmin&&vCards,hire:isAdmin&&vHire,salary:isAdmin&&vSalary,watch:isAdmin&&vWatch,susp:vSusp}[view];
-  if(view.indexOf("fl_")===0)V=isAdmin?vFleet:null;
-  if(view.indexOf("hr_")===0)V=isAdmin?vHr:null;
-  if(view.indexOf("acc_")===0)V=isAdmin?vAcc:null;
+  var V={overall:vOverall,daily:vDaily,riders:vRiders,top:vTop,absence:vAbsence,wallet:vWallet,quality:vQuality,distance:vDistance,courier:vCourier,data:isAdmin&&vData,perm:isAdmin&&vPerm,sheet:isAdmin&&vSheet,cards:isAdmin&&vCards,hire:isAdmin&&vHire,salary:secOk("sec_acc")&&vSalary,watch:isAdmin&&vWatch,susp:vSusp}[view];
+  if(view.indexOf("fl_")===0)V=secOk("sec_fleet")?vFleet:null;
+  if(view.indexOf("hr_")===0)V=secOk("sec_hr")?vHr:null;
+  if(view.indexOf("acc_")===0)V=secOk("sec_acc")?vAcc:null;
   if(view==="docs")V=isAdmin?vDocs:null;
   if(view==="security")V=isAdmin?vSec:null;
   if(view==="jz"||view==="ch")V=isAdmin?(view==="jz"?vJahez:vChefs):null;
-  if(view!=="courier"&&view!=="data"&&view!=="perm"&&view!=="sheet"&&view!=="cards"&&view!=="hire"&&view!=="salary"&&view!=="watch"&&!canSee(view))V=staff?function(){return '<div class="panel"><p class="hint" style="margin:0">لم يحدد لك المدير أي قسم بعد.</p></div>'}:vCourier;else if(!V)V=(view==="data"||view==="perm"||view==="sheet"||view==="cards"||view==="hire"||view==="salary"||view==="watch")?vCourier:vSoon;
+  if(view!=="courier"&&view!=="data"&&view!=="perm"&&view!=="sheet"&&view!=="cards"&&view!=="hire"&&view!=="salary"&&view!=="watch"&&!(secOfView(view)&&secOk(secOfView(view)))&&!canSee(view))V=staff?function(){return '<div class="panel"><p class="hint" style="margin:0">لم يحدد لك المدير أي قسم بعد.</p></div>'}:vCourier;else if(!V)V=(view==="data"||view==="perm"||view==="sheet"||view==="cards"||view==="hire"||view==="salary"||view==="watch")?vCourier:vSoon;
   var html='<div class="shell'+(isAdmin||staff?"":" solo")+'">'+side()+'<div style="min-width:0">'+bar()+'<main class="content">'+V()+'</main></div></div>';
   var a=document.activeElement,f=a&&a.id,pos=null;try{pos=a.selectionStart}catch(e){}
   var sd0=root.querySelector(".side"),sdT=sd0?sd0.scrollTop:0,sdL=sd0?sd0.scrollLeft:0;
@@ -1961,7 +1966,7 @@ function enterStaff0(user,name){
     if(!s){isAdmin=false;staff=null;ui.msg="تم الدخول، لكن حسابك بانتظار أن يمنحك المدير الصلاحيات.";ui.msgOk=true;ui0.who="staff";return sb.auth.signOut()}
     if(s.role!=="admin"&&expPast(s.expires_at)){isAdmin=false;staff=null;ui.msg="انتهت صلاحية حسابك. تواصل مع المدير لتجديدها.";ui.msgOk=false;ui0.who="staff";return sb.auth.signOut()}
     isAdmin=s.role==="admin";if(!isAdmin)expWatch(user.id,s.expires_at,s.session_min);STAFF_WEL=s.welcome||"";staff=isAdmin?null:{n:s.name||user.email,p:s.perms||[]};
-    return loadStaffData().then(function(){var v=ss("hs_view");view=v&&(canSee(v)||isAdmin&&(v==="data"||v==="perm"))?v:isAdmin?"daily":((staff.p&&staff.p[0])||"none")});
+    return loadStaffData().then(function(){var v=ss("hs_view");view=v&&(canSee(v)||(secOfView(v)&&secOk(secOfView(v)))||isAdmin&&(v==="data"||v==="perm"))?v:isAdmin?"daily":secHome((staff.p&&staff.p[0])||"none")});
   });
 }
 
@@ -2253,7 +2258,7 @@ function flReady(ks){var w=ks.filter(function(k){return !AC[k].loaded});if(!w.le
 function flWait(){return '<section class="panel"><p class="hint" style="margin:0">جارٍ تحميل بيانات الأسطول…</p></section>'}
 function flHead(k,title,extra){return '<div class="stmthead"><h2>'+title+'</h2><div class="stmttools">'+(extra||"")+'<button class="btn pri" data-acadd="'+k+'">+ إضافة</button></div></div>'}
 function flSearch(k,ph){return '<input id="acQ_'+k+'q" placeholder="'+(ph||"بحث…")+'" value="'+esc(AC.q[k+"q"]||"")+'">'}
-function flImport(){return '<section class="panel"><div class="row" style="align-items:center"><label class="btn">استيراد ملف أسطول المركبات (Excel)<input type="file" id="acFile_fl" accept=".xlsx,.xls" hidden></label><span class="hint" style="margin:0">يقرأ كل أوراق الملف (الدبابات، السيارات، الصيانة، التفاويض، الحوادث، المطالبات، نسبة التحمل، التمليك، الجرد، الزيت) ويستبدل كل بيانات الأسطول الحالية.</span></div>'+flMsg("acimpfl")+'</section>'}
+function flImport(){if(!isAdmin)return '';return '<section class="panel"><div class="row" style="align-items:center"><label class="btn">استيراد ملف أسطول المركبات (Excel)<input type="file" id="acFile_fl" accept=".xlsx,.xls" hidden></label><span class="hint" style="margin:0">يقرأ كل أوراق الملف (الدبابات، السيارات، الصيانة، التفاويض، الحوادث، المطالبات، نسبة التحمل، التمليك، الجرد، الزيت) ويستبدل كل بيانات الأسطول الحالية.</span></div>'+flMsg("acimpfl")+'</section>'}
 function flPills(key,opts){var cur=AC.q[key]||opts[0][0];return '<div class="fltools">'+opts.map(function(o){return '<button class="btn sm'+(cur===o[0]?" pri":"")+'" data-flpill="'+key+':'+o[0]+'">'+o[1]+'</button>'}).join("")+'</div>'}
 
 function flHome(){if(!flReady(["fv","fm","fa","fc","fi"]))return flWait();
@@ -2382,7 +2387,7 @@ FL_DS.hs={t:"hr_staff",ord:"name",f:[["name","الاسم","text",1],["section","
   ["profession","المهنة"],["license_type","نوع الرخصة"],["vehicle","المركبة"],["vehicle_owner","المركبة لمن"],["plate","اللوحة"],["passport","رقم الجواز"],["passport_until","انتهاء الجواز","exp"],["birth","تاريخ الميلاد","date"],["iqama_issued","تاريخ إصدار الإقامة","date"],
   ["outside","خارج المملكة"],["phone","الجوال"],["email","البريد الإلكتروني"],["iban","الآيبان البنكي"],["bank","اسم البنك"],["bond_type","نوع السند"],["driver_card","بطاقة السائق"],["notes","ملاحظات","wide"]]};
 FL_DS.hg={t:"hr_gosi",ord:"name",f:[["name","الاسم","text",1],["nid","رقم الهوية"],["name_en","الاسم بالإنجليزي"],["birth_h","تاريخ الميلاد (هجري)"],["phone","الجوال"],["email","إيميل التوثيق والاسترداد"],["notes","ملاحظات","wide"]]};
-function hrImportBox(){return '<section class="panel"><div class="row" style="align-items:center"><label class="btn">استيراد ملف قاعدة بيانات الدعم المطور (Excel)<input type="file" id="acFile_hr" accept=".xlsx,.xls" hidden></label><span class="hint" style="margin:0">يقرأ أوراق المناديب والمفصولين وموظفين التأمينات ويستبدل كل بيانات الموارد البشرية الحالية.</span></div>'+flMsg("acimphr")+'</section>'}
+function hrImportBox(){if(!isAdmin)return '';return '<section class="panel"><div class="row" style="align-items:center"><label class="btn">استيراد ملف قاعدة بيانات الدعم المطور (Excel)<input type="file" id="acFile_hr" accept=".xlsx,.xls" hidden></label><span class="hint" style="margin:0">يقرأ أوراق المناديب والمفصولين وموظفين التأمينات ويستبدل كل بيانات الموارد البشرية الحالية.</span></div>'+flMsg("acimphr")+'</section>'}
 function hrOpts(rows,f){var o={};rows.forEach(function(r){if(r[f])o[r[f]]=1});return Object.keys(o).sort().map(function(s){return [s,s]})}
 function hrFilt(k,rows){var a=AC.q.hsa||"",u=AC.q.hsu||"",n=AC.q.hsn||"";return acFilter(k,rows).filter(function(r){return (!a||r.app===a)&&(!u||r.supervisor===u)&&(!n||r.nationality===n)})}
 function hrHome(){if(!flReady(["hs","hg"]))return flWait();
@@ -2441,7 +2446,10 @@ document.addEventListener("change",function(e){if(e.target&&e.target.id==="acFil
 /* ---------- sidebar: «قسم التشغيل» and «قسم الأسطول» ---------- */
 function flSecs(){var s={};try{s=JSON.parse(localStorage.getItem("hs_sec")||"{}")||{}}catch(x){}return s}
 var _sideOps=side;
-side=function(){var h=_sideOps();if(!isAdmin)return h;
+side=function(){var h=_sideOps();if(!isAdmin){if(!staff)return h;
+    var so=h.lastIndexOf('<button id="staffOut">'),c0=flSecs(),mb0=function(m){return '<button data-tab="'+m[0]+'" aria-current="'+(view===m[0])+'">'+m[1]+'<small>'+m[2]+'</small></button>'},sc0=function(k,ar,en,body){var open=c0[k]!==false;return '<button class="sec" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+' <small>'+en+'</small><i>▾</i></button><div class="secb"'+(open?"":" hidden")+'>'+body+'</div>'};
+    var add=(secOk("sec_fleet")?sc0("fleet","قسم الأسطول","Fleet",FL_VIEWS.map(mb0).join("")):"")+(secOk("sec_hr")?sc0("hr","قسم الموارد البشرية","Human Resources",HR_VIEWS.map(mb0).join("")):"")+(secOk("sec_acc")?sc0("acc","قسم الحسابات","Accounts",mb0(["salary","تفاصيل الراتب","Salary Details"])+ACC_VIEWS.map(mb0).join("")):"");
+    return add&&so>=0?h.slice(0,so)+"<hr>"+add+h.slice(so):h}
   var i=h.indexOf('</div>')+6,out=h.lastIndexOf('<button id="staffOut">'),perm=h.match(/<button data-tab="perm"[^]*?<\/button>/);
   var ops=h.slice(i,out);if(perm)ops=ops.replace(perm[0],"");
   /* fadhel 2026-12-11: «طلب توظيف مندوب» moved from قسم التشغيل to قسم الموارد البشرية */
