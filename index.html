@@ -1432,7 +1432,7 @@ function vDistance(){
 }
 
 /* admin: roles */
-var PERMS=MENU.filter(function(m){return !m[3]}).concat(SEC_PERMS);
+var OPS_X=[["sheet","شيت الأداء","Daily Sheet"],["watch","متابعة المناديب","Rider Watch List"]];var PERMS=MENU.filter(function(m){return !m[3]}).concat(OPS_X,SEC_PERMS);
 var STAFF_DOMAIN="staff.example.com";
 function uname(e){e=String(e||"");return e.slice(-STAFF_DOMAIN.length-1)==="@"+STAFF_DOMAIN?e.slice(0,-STAFF_DOMAIN.length-1):e}
 function genPw(){var c="abcdefghjkmnpqrstuvwxyz23456789",a=new Uint32Array(10),o="";crypto.getRandomValues(a);for(var i=0;i<10;i++)o+=c[a[i]%c.length];return o}
@@ -1755,7 +1755,7 @@ function render(){
   if(booting){root.innerHTML='<div class="login" style="padding:60px 16px;text-align:center"><p class="hint">جارٍ التحميل…</p></div>';return}
   if(MFA.pend){root.innerHTML=mfaScreen();var mc=document.getElementById("mfaCode");if(mc)try{mc.focus()}catch(x){}return}
   if(!me&&!isAdmin&&!staff)view="courier";
-  var V={overall:vOverall,daily:vDaily,riders:vRiders,top:vTop,absence:vAbsence,wallet:vWallet,quality:vQuality,distance:vDistance,courier:vCourier,data:isAdmin&&vData,perm:isAdmin&&vPerm,sheet:isAdmin&&vSheet,cards:isAdmin&&vCards,hire:isAdmin&&vHire,salary:secOk("sec_acc")&&vSalary,watch:isAdmin&&vWatch,susp:vSusp}[view];
+  var V={overall:vOverall,daily:vDaily,riders:vRiders,top:vTop,absence:vAbsence,wallet:vWallet,quality:vQuality,distance:vDistance,courier:vCourier,data:isAdmin&&vData,perm:isAdmin&&vPerm,sheet:canSee("sheet")&&vSheet,cards:isAdmin&&vCards,hire:isAdmin&&vHire,salary:secOk("sec_acc")&&vSalary,watch:canSee("watch")&&vWatch,susp:vSusp}[view];
   if(view.indexOf("fl_")===0)V=secOk("sec_fleet")?vFleet:null;
   if(view.indexOf("hr_")===0)V=secOk("sec_hr")?vHr:null;
   if(view.indexOf("acc_")===0)V=secOk("sec_acc")?vAcc:null;
@@ -1890,8 +1890,8 @@ function loadStaffData(){
     all("daily","*",["day","rider_id"]).then(function(rs){rs.forEach(function(r){if(r.city==null&&r.completed==null&&r.actual_hours==null&&r.planned_hours==null&&r.shifts==null&&!(+r.distance_km||+r.payable_km||+r.completed_dist))return;(d.days[r.day]||(d.days[r.day]={}))[r.rider_id]=rowToRec(r)})}),
     (isAdmin?sb.rpc("rider_pins_list").then(function(r){(r.data||[]).forEach(function(id){C(typeof id==="string"?id:id.rider_pins_list).pin=1})}):Promise.resolve()),
     sb.rpc("riders_with_login").then(function(r){(r.data||[]).forEach(function(id){C(typeof id==="string"?id:id.riders_with_login).h=true})})];
-  if(canSee("quality"))jobs.push(all("quality","*",["month","rider_id"]).then(function(rs){rs.forEach(function(q){var c=C(q.rider_id);(c.q||(c.q={}))[q.month]=qToObj(q)})}));
-  if(canSee("wallet"))jobs.push(all("wallet","*",["rider_id","rider_id"]).then(function(rs){rs.forEach(function(w){C(w.rider_id).w={b:num(w.balance),c:null,d:w.as_of}})}));
+  var SW=canSee("sheet")||canSee("watch");if(canSee("quality")||SW)jobs.push(all("quality","*",["month","rider_id"]).then(function(rs){rs.forEach(function(q){var c=C(q.rider_id);(c.q||(c.q={}))[q.month]=qToObj(q)})}));
+  if(canSee("wallet")||SW)jobs.push(all("wallet","*",["rider_id","rider_id"]).then(function(rs){rs.forEach(function(w){C(w.rider_id).w={b:num(w.balance),c:null,d:w.as_of}})}));
   return Promise.all(jobs).then(function(){data=d;LAST=null});
 }
 /* fix all() call sites that pass one order column */
@@ -2448,7 +2448,7 @@ function flSecs(){var s={};try{s=JSON.parse(localStorage.getItem("hs_sec")||"{}"
 var _sideOps=side;
 side=function(){var h=_sideOps();if(!isAdmin){if(!staff)return h;
     var so=h.lastIndexOf('<button id="staffOut">'),c0=flSecs(),mb0=function(m){return '<button data-tab="'+m[0]+'" aria-current="'+(view===m[0])+'">'+m[1]+'<small>'+m[2]+'</small></button>'},sc0=function(k,ar,en,body){var open=c0[k]!==false;return '<button class="sec" data-sec="'+k+'" aria-expanded="'+open+'">'+ar+' <small>'+en+'</small><i>▾</i></button><div class="secb"'+(open?"":" hidden")+'>'+body+'</div>'};
-    var add=(secOk("sec_fleet")?sc0("fleet","قسم الأسطول","Fleet",FL_VIEWS.map(mb0).join("")):"")+(secOk("sec_hr")?sc0("hr","قسم الموارد البشرية","Human Resources",HR_VIEWS.map(mb0).join("")):"")+(secOk("sec_acc")?sc0("acc","قسم الحسابات","Accounts",mb0(["salary","تفاصيل الراتب","Salary Details"])+ACC_VIEWS.map(mb0).join("")):"");
+    var add=(typeof OPS_X!=="undefined"?OPS_X.filter(function(m){return canSee(m[0])}).map(mb0).join(""):"")+(secOk("sec_fleet")?sc0("fleet","قسم الأسطول","Fleet",FL_VIEWS.map(mb0).join("")):"")+(secOk("sec_hr")?sc0("hr","قسم الموارد البشرية","Human Resources",HR_VIEWS.map(mb0).join("")):"")+(secOk("sec_acc")?sc0("acc","قسم الحسابات","Accounts",mb0(["salary","تفاصيل الراتب","Salary Details"])+ACC_VIEWS.map(mb0).join("")):"");
     return add&&so>=0?h.slice(0,so)+"<hr>"+add+h.slice(so):h}
   var i=h.indexOf('</div>')+6,out=h.lastIndexOf('<button id="staffOut">'),perm=h.match(/<button data-tab="perm"[^]*?<\/button>/);
   var ops=h.slice(i,out);if(perm)ops=ops.replace(perm[0],"");
